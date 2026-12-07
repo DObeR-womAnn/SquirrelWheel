@@ -107,6 +107,10 @@
   .panel-label h2 { color: var(--orange); font-size: clamp(1.12rem, 2.25vw, 1.5rem); letter-spacing: -.03em; }
   .count { color: #ded5c9; font-weight: 600; }
   .cards { display: grid; gap: .65rem; }
+  .cards[data-rigorosum="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards[data-rigorosum="true"] .card[data-filled="true"] p {
+    font-size: clamp(1.25rem, min(2.4vw, 4.5vh), 2.3rem);
+  }
   .card {
     min-height: 106px; min-width: 0; display: grid; gap: .35rem; align-content: center;
     padding: .8rem clamp(.8rem, 1.4vw, 1.45rem); border: 1px solid #9e6d3b;
@@ -158,6 +162,7 @@
     .rim, .orbit { inset: 4px; }
     .rim { border-width: 3px; }
     .card { min-height: 83px; }
+    .cards[data-rigorosum="true"] { grid-template-columns: minmax(0, 1fr); }
     .card.extra { min-height: 74px; }
     .station-text { text-align: left; }
   }
@@ -182,12 +187,20 @@
  .journal-grid button[data-state=empty] {opacity:.55}
  #journal-detail {margin-top:1rem;padding:.85rem;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
  #journal-status {display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem}
- #journal-note {color:#ded5c9;font-size:.85rem;margin:.75rem 0}
+ #journal-note,#journal-export-status,#journal-merge-status {color:#ded5c9;font-size:.85rem;margin:.75rem 0}
  @media(max-width:520px){.journal-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
 #journal-count[hidden],#finish-current[hidden]{display:none!important}
 #settings-dialog .switches{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
+#courses { flex-wrap: wrap; }
 #examiner-dialog,#settings-dialog{max-width:min(420px,90vw)}
 #examiner-controls select{width:100%}
+.room-setting { display:grid; gap:.3rem; margin:.8rem 0; }
+#journal-merge-dialog { width:min(660px, calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; }
+#journal-merge-dialog > label { display:block; margin:.85rem 0 .35rem; }
+#journal-merge-input { width:100%; overflow-wrap:anywhere; }
+#journal-merge-files { display:grid; gap:.6rem; padding:0; list-style:none; }
+#journal-merge-files li { display:grid; gap:.35rem; border:1px solid var(--line); border-radius:12px; padding:.75rem; overflow-wrap:anywhere; }
+#journal-merge-files li select { width:100%; }
 </style>
 </head>
 <body>
@@ -210,7 +223,9 @@
     <button type="button" id="settings-open" aria-label="Beállítások" title="Beállítások">⚙</button><dialog id="settings-dialog"><h2 id="settings-title">Beállítások</h2><p id="settings-date"></p><div class="tabs" id="languages" role="group" aria-label="Nyelv">
       <button type="button" data-lang="hu" aria-label="Magyar" aria-pressed="true">HU</button>
       <button type="button" data-lang="en" aria-label="English" aria-pressed="false">EN</button>
+      <button type="button" data-lang="de" lang="de" aria-label="Deutsch" aria-pressed="false">DE</button>
     </div>
+    <div class="room-setting"><label for="exam-room" id="exam-room-label">Vizsgaterem</label><select id="exam-room"></select></div>
   </dialog></header>
   <div class="toolbar">
     <p class="course" id="course">Sejtbiológia és molekuláris genetika I.</p>
@@ -218,6 +233,9 @@
       <div class="tabs" id="courses" role="group" aria-label="Tárgy">
         <button type="button" data-term="I" aria-pressed="true">I</button>
         <button type="button" data-term="II" aria-pressed="false">II</button>
+        <button type="button" data-term="DE-I" lang="de" aria-pressed="false" hidden>Zellbiologie I</button>
+        <button type="button" data-term="DE-II" lang="de" aria-pressed="false" hidden>Zellbiologie II</button>
+        <button type="button" data-term="DE-GG" lang="de" aria-pressed="false" hidden>Genetik und Genomik</button>
       </div>
       <button type="button" id="fullscreen"><span class="fullscreen-mark" aria-hidden="true">⛶</span><span id="fullscreen-text">Teljes képernyő</span></button>
     </div>
@@ -225,7 +243,8 @@
   <div id="journal-bar" class="journal-bar">
     <label for="journal-number" id="journal-number-label">Vizsgázó</label>
     <select id="journal-number" aria-labelledby="journal-number-label"></select>
-    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><dialog id="examiner-dialog"><h2 id="examiner-title">Vizsgáztatók</h2><div id="examiner-controls" style="display:flex;gap:.7rem;flex-direction:column;align-items:stretch"><label for="examiner-one">1. vizsgáztató</label><select id="examiner-one" required></select><label for="examiner-two">2. vizsgáztató</label><select id="examiner-two" required></select><label style="display:inline-flex;align-items:center;gap:.35rem"><input type="checkbox" id="examiner-all"><span id="examiner-all-label">Alkalmazás az aznapi összes vizsgázóra</span></label></div><div class="dialog-actions"><button type="button" id="examiner-close">Kész</button></div></dialog><button id="journal-open" type="button">📋 Vizsganapló</button>
+    <span id="active-exam-room" hidden></span>
+    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><dialog id="examiner-dialog"><h2 id="examiner-title">Vizsgáztatók</h2><div id="examiner-controls" style="display:flex;gap:.7rem;flex-direction:column;align-items:stretch"><label id="examiner-one-label" for="examiner-one">1. vizsgáztató</label><select id="examiner-one" required></select><label id="examiner-two-label" for="examiner-two">2. vizsgáztató</label><select id="examiner-two" required></select><label style="display:inline-flex;align-items:center;gap:.35rem"><input type="checkbox" id="examiner-all"><span id="examiner-all-label">Alkalmazás az aznapi összes vizsgázóra</span></label></div><div class="dialog-actions"><button type="button" id="examiner-close">Kész</button></div></dialog><button id="journal-open" type="button">📋 Vizsganapló</button>
     <span id="journal-count" aria-live="polite" hidden></span>
   </div>
   <p id="journal-warning" role="alert" hidden></p>
@@ -246,6 +265,14 @@
         </article>
         <article class="card" id="card-1" tabindex="-1">
           <div class="card-top"><span class="slot"></span><button class="swap" type="button" data-swap="1" hidden></button></div>
+          <p aria-live="polite"></p>
+        </article>
+        <article class="card" id="card-2" tabindex="-1" hidden>
+          <div class="card-top"><span class="slot"></span><button class="swap" type="button" data-swap="2" hidden></button></div>
+          <p aria-live="polite"></p>
+        </article>
+        <article class="card" id="card-3" tabindex="-1" hidden>
+          <div class="card-top"><span class="slot"></span><button class="swap" type="button" data-swap="3" hidden></button></div>
           <p aria-live="polite"></p>
         </article>
       </div>
@@ -270,13 +297,26 @@
     <div class="journal-tools">
       <label id="journal-date-label" for="journal-date">Vizsganap</label>
       <select id="journal-date"></select>
-      <button type="button" id="journal-export">Excel (CSV)</button>
+      <button type="button" id="journal-export" aria-describedby="journal-export-status">Excel (CSV)</button>
+      <button type="button" id="journal-merge-open">Naplók egyesítése</button>
     </div>
+    <p id="journal-export-status" role="status" hidden></p>
     <div id="journal-grid" class="journal-grid"></div>
     <div class="journal-tools" style="margin-top:.8rem"><label for="journal-edit-name" id="journal-edit-name-label">Hallgató neve</label><input id="journal-edit-name" type="text" maxlength="160" autocomplete="off"></div><div id="journal-detail" aria-live="polite"></div>
-    <div id="journal-status"></div><div class="journal-tools" style="margin-top:.7rem"><button type="button" id="journal-grade">Jegy rögzítése</button><button type="button" id="journal-examiners">Vizsgáztatók módosítása</button></div><dialog id="grade-dialog"><form id="grade-form"><h2>Jegy rögzítése</h2><label for="grade-value">Érdemjegy (1–5)</label><input id="grade-value" type="password" inputmode="numeric" pattern="[1-5]" maxlength="1" required autocomplete="off"><div class="dialog-actions"><button type="button" id="grade-cancel">Mégse</button><button type="submit">Mentés</button></div></form></dialog>
+    <div id="journal-status"></div><div class="journal-tools" style="margin-top:.7rem"><button type="button" id="journal-grade">Jegy rögzítése</button><button type="button" id="journal-examiners">Vizsgáztatók módosítása</button></div><dialog id="grade-dialog" aria-labelledby="grade-title"><form id="grade-form"><h2 id="grade-title">Jegy rögzítése</h2><label id="grade-label" for="grade-value">Érdemjegy (1–5)</label><input id="grade-value" type="password" inputmode="numeric" pattern="[1-5]" maxlength="1" required autocomplete="off"><div class="dialog-actions"><button type="button" id="grade-cancel">Mégse</button><button type="submit" id="grade-submit">Mentés</button></div></form></dialog>
     <p id="journal-note"></p>
     <div class="dialog-actions"><button type="button" id="journal-close">Bezárás</button></div>
+  </dialog>
+  <dialog id="journal-merge-dialog" aria-labelledby="journal-merge-title">
+    <h2 id="journal-merge-title">Vizsganaplók egyesítése</h2>
+    <label for="journal-merge-input" id="journal-merge-label">Jelöld ki az egyesítendő Mókuskerék CSV-fájlokat.</label>
+    <input id="journal-merge-input" type="file" accept=".csv,text/csv" multiple>
+    <ul id="journal-merge-files"></ul>
+    <p id="journal-merge-status" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" id="journal-merge-close">Bezárás</button>
+      <button type="button" id="journal-merge-save" class="primary" disabled>Összesített CSV letöltése</button>
+    </div>
   </dialog>
   <dialog id="choice" aria-labelledby="choice-title">
     <form id="choice-form">
@@ -293,11 +333,321 @@
 <script id="banks" type="application/json">
 {"I":{"core":[{"id":1,"hu":"A szén és a víz szerepe","en":"The role of carbon and water"},{"id":2,"hu":"Lipidek, szénhidrátok","en":"Lipids and carbohydrates"},{"id":3,"hu":"Prokarióta és eukarióta sejt","en":"Prokaryotic and eukaryotic cells"},{"id":4,"hu":"Sejtmag, sejtmagvacska","en":"The nucleus and nucleolus"},{"id":5,"hu":"Riboszóma, proteaszóma","en":"Ribosomes and proteasomes"},{"id":6,"hu":"Mitokondrium, lizoszómák, peroxiszómák","en":"Mitochondria, lysosomes, and peroxisomes"},{"id":7,"hu":"Endoplazmás retikulum","en":"The endoplasmic reticulum"},{"id":8,"hu":"Sejtváz, sejtek közötti kapcsolódások","en":"The cytoskeleton and cell junctions"},{"id":9,"hu":"Mi az örökítőanyag: Griffith, Avery és Herschey/Chase kísérletei","en":"What is the genetic material? The Griffith, Avery, and Hershey–Chase experiments"},{"id":10,"hu":"A DNS szerkezete","en":"DNA structure"},{"id":11,"hu":"DNS replikáció","en":"DNA replication"},{"id":12,"hu":"Genetikai kód","en":"The genetic code"},{"id":13,"hu":"Genetikai rekombináció","en":"Genetic recombination"},{"id":14,"hu":"Mutációk","en":"Mutations"},{"id":15,"hu":"DNS javítás","en":"DNA repair"},{"id":16,"hu":"Az RNS-ek szerkezete és családjai","en":"RNA structure and families"},{"id":17,"hu":"Transzkripció, RNS polimerázok típusai","en":"Transcription and types of RNA polymerase"},{"id":18,"hu":"mRNS és poszt-transzkripciós érés – splicing, poliadeniláció, capping","en":"mRNA and post-transcriptional processing: splicing, polyadenylation, and capping"},{"id":19,"hu":"mRNS: export, lokalizáció, stabilitás, lebontás","en":"mRNA export, localization, stability, and degradation"},{"id":20,"hu":"tRNS és rRNS","en":"tRNA and rRNA"},{"id":21,"hu":"Rövid nem-kódoló RNS-ek: mikroRNS, siRNS, piRNS","en":"Short non-coding RNAs: microRNAs, siRNAs, and piRNAs"},{"id":22,"hu":"Hosszú nem-kódoló RNS-ek: antiszensz RNS-ek","en":"Long non-coding RNAs: antisense RNAs"},{"id":23,"hu":"Fehérjék: szerkezet, domének","en":"Proteins: structure and domains"},{"id":24,"hu":"Fehérjék: funkcionális csoportok","en":"Proteins: functional groups"},{"id":25,"hu":"Enzimek","en":"Enzymes"},{"id":26,"hu":"Transzláció","en":"Translation"},{"id":27,"hu":"Poszt-transzlációs módosítás, lebontás: proteaszóma, lizoszóma","en":"Post-translational modification and degradation: proteasomes and lysosomes"},{"id":28,"hu":"Bakteriális operonok: laktóz operon, triptofán operon","en":"Bacterial operons: the lactose and tryptophan operons"},{"id":29,"hu":"Eukarióta transzkripció elemei: cisz- és transz-elemek","en":"Elements of eukaryotic transcription: cis- and trans-acting elements"},{"id":30,"hu":"Alternatív promóter-használat, alternatív splicing, alternatív poliadeniláció","en":"Alternative promoter use, splicing, and polyadenylation"},{"id":31,"hu":"Fehérjék poszt-transzlációs szabályozása","en":"Post-translational regulation of proteins"},{"id":32,"hu":"DNS és hiszton epigenetikai módosítása: metiláció, acetiláció","en":"Epigenetic modification of DNA and histones: methylation and acetylation"},{"id":33,"hu":"Epigenetika: környezeti és anyai hatások","en":"Epigenetics: environmental and maternal effects"},{"id":34,"hu":"Genomikai imprinting","en":"Genomic imprinting"},{"id":35,"hu":"Epigenetika: orvosi jelentőség","en":"Epigenetics: medical significance"},{"id":36,"hu":"Sejtmembrán","en":"The cell membrane"},{"id":37,"hu":"Kismolekulák transzportja","en":"Transport of small molecules"},{"id":38,"hu":"A fehérjetranszport általános elvei","en":"General principles of protein transport"},{"id":39,"hu":"Szekretoros útvonal","en":"The secretory pathway"},{"id":40,"hu":"Az emberi genom általános aspektusai","en":"General features of the human genome"},{"id":41,"hu":"Mitokondrális genom","en":"The mitochondrial genome"},{"id":42,"hu":"Az emberi metagenom","en":"The human metagenome"},{"id":43,"hu":"A nem-kódoló DNS és annak szerepe","en":"Non-coding DNA and its role"},{"id":44,"hu":"A genomszerveződés általános alapelvei","en":"General principles of genome organization"},{"id":45,"hu":"Retrotranszpozonok: endogén retrovírusok és LINE-ok","en":"Retrotransposons: endogenous retroviruses and LINEs"},{"id":46,"hu":"Retrotranszpozonok: SINE-ok, Alu szekvenciák","en":"Retrotransposons: SINEs and Alu sequences"},{"id":47,"hu":"DNS transzpozonok","en":"DNA transposons"},{"id":48,"hu":"Pszeudogének, génfargmensek, tandem ismétlődések","en":"Pseudogenes, gene fragments, and tandem repeats"},{"id":49,"hu":"A ciklin dependens kinázok szerepe a sejtciklus progresszióban","en":"The role of cyclin-dependent kinases in cell-cycle progression"},{"id":50,"hu":"A G1/S ellenőrző pont működése","en":"The G1/S checkpoint"},{"id":51,"hu":"A metafázis-anafázis átmenet szabályozása és a metafázis ellenőrző pont szerepe","en":"Regulation of the metaphase–anaphase transition and the role of the metaphase checkpoint"},{"id":52,"hu":"Mitózis","en":"Mitosis"},{"id":53,"hu":"Meiózis","en":"Meiosis"},{"id":54,"hu":"Motorfehérjék","en":"Motor proteins"},{"id":55,"hu":"Sejtosztódás: nondiszjunkció","en":"Cell division: nondisjunction"},{"id":56,"hu":"Természetes szelekció","en":"Natural selection"},{"id":57,"hu":"Élet és a sejt eredete","en":"The origin of life and of the cell"},{"id":58,"hu":"A gének evolúciója","en":"The evolution of genes"},{"id":59,"hu":"Genetikai sodródás, alapító hatás, palacknyak hatás","en":"Genetic drift, the founder effect, and the bottleneck effect"},{"id":60,"hu":"Evolúció: vírusok, mikrobiom, antibiotikum-rezisztencia","en":"Evolution: viruses, the microbiome, and antibiotic resistance"},{"id":61,"hu":"Sejtkommunikáció: általános alapelvek","en":"Cell communication: general principles"},{"id":62,"hu":"Sejtkommunikáció: főbb lépések, jelfeldolgozás, koordinálás, deszenzitizáció","en":"Cell communication: main steps, signal processing, coordination, and desensitization"},{"id":63,"hu":"Jelmolekulák és receptorok: általános aspektusok","en":"Signaling molecules and receptors: general aspects"},{"id":64,"hu":"Intracelluláris jelmolekulák: általános aspektusok","en":"Intracellular signaling molecules: general aspects"},{"id":65,"hu":"Sejtmagi receptorok","en":"Nuclear receptors"},{"id":66,"hu":"Ioncsatorna (ionotróp) receptorok és hatásai","en":"Ion channel (ionotropic) receptors and their effects"},{"id":67,"hu":"Metabotróp jelutak: általános aspektusok","en":"Metabotropic signaling pathways: general aspects"},{"id":68,"hu":"G-protein kapcsolt receptorok: cAMP jelút","en":"G protein-coupled receptors: the cAMP pathway"},{"id":69,"hu":"G-protein kapcsolt receptorok: foszfoinozitol jelút","en":"G protein-coupled receptors: the phosphoinositide pathway"},{"id":70,"hu":"Enzim-kapcsolt receptorok: JAK/STAT, TGF-β/SMAD és NF-κB jelutak","en":"Enzyme-linked receptors: JAK/STAT, TGF-β/SMAD, and NF-κB pathways"},{"id":71,"hu":"Jelfehérjék gátlása és a kalcium-ion szerepe a jelutakban","en":"Inhibition of signaling proteins and the role of calcium ions in signaling pathways"},{"id":72,"hu":"Mendel törvényei","en":"Mendel’s laws"},{"id":73,"hu":"Alapfogalmak: Gén, allél, lókusz, genotípus, fenotípus, diploid, heterozigóta, homozigóta","en":"Basic concepts: gene, allele, locus, genotype, phenotype, diploid, heterozygote, and homozygote"},{"id":74,"hu":"Genetikai rekombináció és kapcsoltság","en":"Genetic recombination and linkage"},{"id":75,"hu":"Domináns-recesszív öröklésmenet, öröklött és de novo mutációk","en":"Dominant–recessive inheritance, inherited mutations, and de novo mutations"},{"id":76,"hu":"X és Y kromoszómához kötött és kodomináns öröklődés","en":"X-linked, Y-linked, and codominant inheritance"},{"id":77,"hu":"X kromoszóma inaktiváció","en":"X chromosome inactivation"},{"id":78,"hu":"Funkcióvesztéses, funkciónyeréses mutációk, géndózis, haploinszufficiencia és kópiaszám-változás, domináns negatív hatás","en":"Loss-of-function and gain-of-function mutations, gene dosage, haploinsufficiency, copy-number variation, and dominant-negative effects"},{"id":79,"hu":"Mitokondriális öröklődés","en":"Mitochondrial inheritance"},{"id":80,"hu":"Penetrancia, expresszivitás, pleiotrópia és episztázis","en":"Penetrance, expressivity, pleiotropy, and epistasis"},{"id":81,"hu":"A vírusok szerkezete","en":"Virus structure"},{"id":82,"hu":"A vírusfertőzés általános mechanimusa","en":"General mechanism of viral infection"},{"id":83,"hu":"A poligénes vírus RNS-ek transzlációja","en":"Translation of polygenic viral RNAs"},{"id":84,"hu":"A járványok általános aspektusai","en":"General aspects of epidemics"},{"id":85,"hu":"A baktériumok rendszertana, alakjai és sokfélesége","en":"Bacterial taxonomy, shapes, and diversity"},{"id":86,"hu":"A bakteriális sejtburok","en":"The bacterial cell envelope"},{"id":87,"hu":"A baktériumsejt felépítése és felszíni képletei","en":"Bacterial cell structure and surface features"},{"id":88,"hu":"A bakteriális genom és génexpresszió sajátosságai","en":"Characteristics of the bacterial genome and gene expression"},{"id":89,"hu":"Bakteriális sejtosztódás, növekedés és túlélési stratégiák","en":"Bacterial cell division, growth, and survival strategies"},{"id":90,"hu":"Bakteriális mozgás, kemotaxis, quorum sensing és biofilmképzés","en":"Bacterial motility, chemotaxis, quorum sensing, and biofilm formation"},{"id":91,"hu":"Horizontális géntranszfer és antibiotikum-rezisztencia","en":"Horizontal gene transfer and antibiotic resistance"},{"id":92,"hu":"Az emberi mikrobiom és a metagenomika alapjai","en":"The human microbiome and the basics of metagenomics"},{"id":93,"hu":"A molekuláris klónozás alapjai","en":"Principles of molecular cloning"},{"id":94,"hu":"A polimeráz-láncreakció (PCR) és változatai, alkalmazási területei","en":"Polymerase chain reaction (PCR): variants and applications"},{"id":95,"hu":"Gélelektroforézis, Southern-, Northern- és Western-blot működési elvei","en":"Gel electrophoresis and the principles of Southern, Northern, and Western blotting"},{"id":96,"hu":"Immunhisztokémia, immunfluoreszcencia","en":"Immunohistochemistry and immunofluorescence"},{"id":97,"hu":"A DNS-szekvenálás alapjai és technológiái","en":"DNA sequencing: principles and technologies"},{"id":98,"hu":"A génexpresszió vizsgálatának módszerei","en":"Methods for studying gene expression"},{"id":99,"hu":"A hallgató kicserélheti az egyik tételét","en":"The student may swap one topic","swap":1},{"id":100,"hu":"A hallgató kicserélheti mindkét tételét","en":"The student may swap both topics","swap":2}],"extra":[{"id":1,"hu":"Modellek a biológiában","en":"Models in biology"},{"id":2,"hu":"Az élet szempontjából fontos elemek, vegyületek","en":"Elements and compounds essential for life"},{"id":3,"hu":"Lipidek, Szénhidrátok","en":"Lipids and carbohydrates"},{"id":4,"hu":"A sejtbiológia születése - felfedezések","en":"Early discoveries in cell biology"},{"id":5,"hu":"Kromatin, sejtmagvacska, a genom térbeli szerveződése a sejtmagban","en":"Chromatin, the nucleolus, and the spatial organization of the genome in the nucleus"},{"id":6,"hu":"Mitokondrium, Kloroplasztisz","en":"Mitochondria and chloroplasts"},{"id":7,"hu":"Endoplazmás retikulum","en":"The endoplasmic reticulum"},{"id":8,"hu":"Sejtmagvacska, citoszól","en":"The nucleolus and cytosol"},{"id":9,"hu":"Citoszkeleton, nukleoszkeleton, molekuláris motorok","en":"The cytoskeleton, nucleoskeleton, and molecular motors"},{"id":10,"hu":"Extracelluláris mátrix","en":"The extracellular matrix"},{"id":11,"hu":"Csíralemezek, sejttípusok","en":"Germ layers and cell types"},{"id":12,"hu":"A DNS funkciói, kódok és programok","en":"The functions of DNA: codes and programs"},{"id":13,"hu":"A genetikai születése – korai felfedezések","en":"Early discoveries in genetics"},{"id":14,"hu":"Mi az örökítőanyag: Stadler és Uber mutációs kísérlete","en":"What is the genetic material? Stadler and Uber’s mutation experiments"},{"id":15,"hu":"A genetikai kód megfejtése","en":"Deciphering the genetic code"},{"id":16,"hu":"Néma mutációk – mindig semlegesek?","en":"Are silent mutations always neutral?"},{"id":17,"hu":"Az mRNS kémiai módosításai: RNS szerkesztés, epitranszkriptom","en":"Chemical modifications of mRNA: RNA editing and the epitranscriptome"},{"id":18,"hu":"Rövid nem-kódoló RNS-ek (sncRNS-ek)","en":"Short non-coding RNAs (sncRNAs)"},{"id":19,"hu":"Hosszú nem-kódoló RNS-ek (lncRNS-ek)","en":"Long non-coding RNAs (lncRNAs)"},{"id":20,"hu":"A génexpresszió szabályozásának szintjei és hierarchiája (csak a dián!)","en":"Levels and hierarchy of gene expression regulation (slides only)"},{"id":21,"hu":"Inszulátorok, LCR és kromatin (csak a dián!)","en":"Insulators, locus control regions (LCRs), and chromatin (slides only)"},{"id":22,"hu":"Állapot-függő szablyozás, DNS-hurok, DNS-kötő motívumok (csak a dián!)","en":"State-dependent regulation, DNA looping, and DNA-binding motifs (slides only)"},{"id":23,"hu":"Transzkripciós faktorok és jelátvitel","en":"Transcription factors and signaling"},{"id":24,"hu":"A transzkripció szakaszai","en":"Stages of transcription"},{"id":25,"hu":"Alternatív promóter-használat és RNS érés, e folyamatok kombinációja példákkal","en":"Alternative promoter use and RNA processing, including examples of how these processes combine"},{"id":26,"hu":"RNS-ek exportja, lokalizációja és stabilitása","en":"RNA export, localization, and stability"},{"id":27,"hu":"RNS interferencia a sejtmagban és a citoplazmában","en":"RNA interference in the nucleus and cytoplasm"},{"id":28,"hu":"lncRNS-ek és a kromatin kapcsolata (részben csak a dián!)","en":"Interactions between lncRNAs and chromatin (partly slides only)"},{"id":29,"hu":"Epigenetika: DNS metiláció","en":"Epigenetics: DNA methylation"},{"id":30,"hu":"Epigenetika: a hiszton kémiai módosításai","en":"Epigenetics: chemical modification of histones"},{"id":31,"hu":"Az epigenetikai mintázatok de novo képződése és fenntartása","en":"De novo establishment and maintenance of epigenetic patterns"},{"id":32,"hu":"Epigenomikai imprinting: a szülői eredet hatása","en":"Epigenomic imprinting: parent-of-origin effects"},{"id":33,"hu":"Anyai táplálás és epigenetika és a korai stressz hatásai több nemzedéken át (csak a dián!)","en":"Multigenerational effects of maternal nutrition and early-life stress on epigenetics (slides only)"},{"id":34,"hu":"Imprinting és szociális viselkedés (Grb10 gén) és szülői gének vetélkedése (csak a dián!)","en":"Imprinting and social behavior: the Grb10 gene and parental conflict (slides only)"},{"id":35,"hu":"Epitranszkriptomika","en":"Epitranscriptomics"},{"id":36,"hu":"Transzport fehérjék, elektrokémiai gradiens","en":"Transport proteins and electrochemical gradients"},{"id":37,"hu":"Integráns fehérjék topológiai osztályai","en":"Topological classes of integral proteins"},{"id":38,"hu":"Fehérjetranszport a mitokondriumba","en":"Protein transport into mitochondria"},{"id":39,"hu":"Fehérjetranszport az endplazmatikus retikulumba a nem-vezikuláris útvonalon","en":"Non-vesicular protein transport into the endoplasmic reticulum"},{"id":40,"hu":"Fehérje transzport a sejtmagba és a sejtmagból","en":"Protein transport into and out of the nucleus"},{"id":41,"hu":"A génfogalom evolúciója","en":"The evolution of the gene concept"},{"id":42,"hu":"Endogenizáció (koala példája) és egyéb (nem transzpozon) vírus eredetű elemek","en":"Endogenization in koalas and other viral-derived elements excluding transposons"},{"id":43,"hu":"Alu és SVA elemek","en":"Alu and SVA elements"},{"id":44,"hu":"A transzpozonok mobilizációja, a gazdaszervezet védekezése, „domesztikációjuk”","en":"Transposon mobilization, host defenses, and transposon domestication"},{"id":45,"hu":"Humán genom programok","en":"Human genome projects"},{"id":46,"hu":"Archaikus keveredések és genetikai diverzitás","en":"Archaic admixture and genetic diversity"},{"id":47,"hu":"Az ember speciális sajátságai","en":"Distinctive features of humans"},{"id":48,"hu":"Neoténia","en":"Neoteny"},{"id":49,"hu":"Ember-specifikus génvesztések és génduplikációk","en":"Human-specific gene losses and duplications"},{"id":50,"hu":"HAR1, HAR2, FOXP2, ASPM, és a SRGAP2B/C gének szerepe","en":"The roles of HAR1, HAR2, FOXP2, ASPM, and SRGAP2B/C"},{"id":51,"hu":"AMY1 és LCT gének szerepe – gén-kultúra koevolúció","en":"The roles of AMY1 and LCT in gene–culture coevolution"},{"id":52,"hu":"Evolúció: intelligencia, tudat, szexualitás és párkapcsolat","en":"Evolution: intelligence, consciousness, sexuality, and pair bonding"},{"id":53,"hu":"Centroszóma, centriólum, acentrioláris mikrotubulus organizáló központok","en":"Centrosomes, centrioles, and acentriolar microtubule-organizing centers"},{"id":54,"hu":"A G2/M ellenőrző pont","en":"The G2/M checkpoint"},{"id":55,"hu":"A kromatin‑mediált mikrotubulus nukleáció mechanizmusa","en":"The mechanism of chromatin-mediated microtubule nucleation"},{"id":56,"hu":"Hogyan alakul ki az osztódási orsó centroszómák nélkül?","en":"How does the spindle form without centrosomes?"},{"id":57,"hu":"A női és a férfi meiózis külöbségei","en":"Differences between female and male meiosis"},{"id":58,"hu":"A meiózis kapcsolata az öröklődés törvényeivel","en":"How meiosis relates to the laws of inheritance"},{"id":59,"hu":"Az evolúció bizonyítékai és LUCA és az élővilág törzsfája","en":"Evidence for evolution, LUCA, and the tree of life"},{"id":60,"hu":"Szexuális szelekció és az ivaros szaporodás evolúciója","en":"Sexual selection and the evolution of sexual reproduction"},{"id":61,"hu":"Csíraelmélet","en":"Germ theory"},{"id":62,"hu":"Génkeletkezés és génvesztés az emberi evolúcióban","en":"Gene birth and gene loss in human evolution"},{"id":63,"hu":"Heterokrónia","en":"Heterochrony"},{"id":64,"hu":"Ember evolúciója","en":"Human evolution"},{"id":65,"hu":"Génkonfliktusok, önző gén, az evolúciót vizsgáló tudományterületek","en":"Genetic conflicts, the selfish gene, and disciplines that study evolution"},{"id":66,"hu":"Citokinek és növekedései faktorok","en":"Cytokines and growth factors"},{"id":67,"hu":"Jelutak: Hedgehog és Delta–Notch jelutak","en":"The Hedgehog and Delta–Notch signaling pathways"},{"id":68,"hu":"Apoptózis: belső útvonal","en":"Apoptosis: the intrinsic pathway"},{"id":69,"hu":"Apoptózis: küldő útvonal","en":"Apoptosis: the extrinsic pathway"},{"id":70,"hu":"Inzulin jelút és diabetes mellitus","en":"Insulin signaling and diabetes mellitus"},{"id":71,"hu":"Fényérzékelés","en":"Light perception"},{"id":72,"hu":"A szem fejlődése","en":"Eye development"},{"id":73,"hu":"Genomikus imprinting, uniparietális diszómia, mozaikosság, kimérizmus, ripít expanzió/kontrakció","en":"Genomic imprinting, uniparental disomy, mosaicism, chimerism, and repeat expansion or contraction"},{"id":74,"hu":"Poligénes jellegek, piligénes kockázati pontszám a hajlam küszöbmodellje, örökölhetőség","en":"Polygenic traits, polygenic risk scores, the liability threshold model, and heritability"},{"id":75,"hu":"Vírusok rendszertana","en":"Virus taxonomy"},{"id":76,"hu":"Herpeszvírusok","en":"Herpesviruses"},{"id":77,"hu":"Influenza- ás retrovírusok","en":"Influenza viruses and retroviruses"},{"id":78,"hu":"Egyéb vírusok","en":"Other viruses"},{"id":79,"hu":"Prionok","en":"Prions"},{"id":80,"hu":"Nagy járványok, újabb fenyegetések","en":"Major epidemics and emerging threats"},{"id":81,"hu":"A kórokozók evolúciója","en":"Pathogen evolution"},{"id":82,"hu":"Vakcinák","en":"Vaccines"},{"id":83,"hu":"Génhálózatok (főleg a dián!)","en":"Gene networks (mainly on the slides)"},{"id":84,"hu":"Óriásbaktériumok és a bakteriális sejtszerveződés különlegességei","en":"Giant bacteria and unusual features of bacterial cell organization"},{"id":85,"hu":"A peptidoglikán bioszintézise és a sejtfalszintézist gátló antibiotikumok hatásmechanizmusa","en":"Peptidoglycan biosynthesis and how cell wall synthesis inhibitors work"},{"id":86,"hu":"Bakteriális citoszkeleton: FtsZ, MreB, crescentin és a diviszóma","en":"The bacterial cytoskeleton: FtsZ, MreB, crescentin, and the divisome"},{"id":87,"hu":"A bakteriális nukleoid térbeli szerveződése, DNS-szupertekercselődés és kromoszómaszervező fehérjék","en":"Spatial organization of the bacterial nucleoid, DNA supercoiling, and chromosome-organizing proteins"},{"id":88,"hu":"RNS-alapú génszabályozás baktériumokban: kis szabályozó RNS-ek, Hfq és riboswitchek","en":"RNA-based gene regulation in bacteria: small regulatory RNAs, Hfq, and riboswitches"},{"id":89,"hu":"Bakteriális jelátviteli rendszerek, kemotaxis és a flagelláris motor molekuláris működése","en":"Bacterial signaling systems, chemotaxis, and the molecular function of the flagellar motor"},{"id":90,"hu":"Bakteriofág–baktérium kölcsönhatások és CRISPR–Cas védekező rendszerek","en":"Bacteriophage–bacterium interactions and CRISPR–Cas defense systems"},{"id":91,"hu":"Modern metagenomika: hosszú leolvasásos szekvenálás, metagenom-összeállítás és MAG-ok","en":"Modern metagenomics: long-read sequencing, metagenome assembly, and MAGs"},{"id":92,"hu":"Modern molekuláris klónozási és génszerkesztési technológiák","en":"Modern molecular cloning and gene-editing technologies"},{"id":93,"hu":"DNS–fehérje és fehérje–fehérje kölcsönhatások vizsgálata","en":"Methods for studying DNA–protein and protein–protein interactions"},{"id":94,"hu":"Áramlási citometria és fluoreszcencia-alapú sejtválogatás","en":"Flow cytometry and fluorescence-activated cell sorting"},{"id":95,"hu":"Modern DNS-szekvenálási platformok összehasonlítása","en":"Comparison of modern DNA sequencing platforms"},{"id":96,"hu":"Teljesgenom-szekvenálás és bioinformatikai alapjai","en":"Whole-genome sequencing and its bioinformatics foundations"},{"id":97,"hu":"Modern transzkriptomikai technológiák","en":"Modern transcriptomics technologies"},{"id":98,"hu":"A DNS-metiláció és a kromatin szerkezetének vizsgálata","en":"Methods for studying DNA methylation and chromatin structure"},{"id":99,"hu":"A hallgató kicserélheti az egyik tételét","en":"The student may swap one topic","swap":1},{"id":100,"hu":"A hallgató kicserélheti mindkét tételét","en":"The student may swap both topics","swap":2}]},"II":{"core":[{"id":1,"hu":"Molekuláris klónozás","en":"Molecular cloning"},{"id":2,"hu":"Gél elektroforézis és típusai","en":"Gel electrophoresis and its variants"},{"id":3,"hu":"Southern blot, Northern blot, Western blot és Eastern blot","en":"Southern, Northern, Western, and Eastern blotting"},{"id":4,"hu":"Immunhisztokémia, immuncitokémia","en":"Immunohistochemistry and immunocytochemistry"},{"id":5,"hu":"Genom könyvtár, EST adatbázis és cDNS könyvtár","en":"Genomic libraries, EST databases, and cDNA libraries"},{"id":6,"hu":"DNS szekvenálási technikák","en":"DNA sequencing techniques"},{"id":7,"hu":"Genetikai markerek: STR, VNTR, SNP","en":"Genetic markers: STRs, VNTRs, and SNPs"},{"id":8,"hu":"PCR, Real-time PCR és Real-time RT-PCR","en":"PCR, real-time PCR, and real-time RT-PCR"},{"id":9,"hu":"Mikrochipek","en":"Microarrays"},{"id":10,"hu":"Restrikciós endonukleázok és DNS metilázok","en":"Restriction endonucleases and DNA methylases"},{"id":11,"hu":"CRISPR/Cas9","en":"CRISPR/Cas9"},{"id":12,"hu":"G protein-kapcsolt receptorok által közvetített jelutak (cAMP jelút és foszfoinozitol jelút)","en":"G protein-coupled receptor signaling pathways: cAMP and phosphoinositide"},{"id":13,"hu":"Enzim-kapcsolt receptorok által közvetített jelutak (Ras/MAP-kináz, JAK/STAT)","en":"Enzyme-linked receptor signaling pathways: Ras/MAP kinase and JAK/STAT"},{"id":14,"hu":"Enzim-kapcsolt receptorok által közvetített jelutak (TGF-β/SMAD, NF-κB jelút)","en":"Enzyme-linked receptor signaling pathways: TGF-β/SMAD and NF-κB"},{"id":15,"hu":"5 jelmolekula funkciója","en":"Functions of five signaling molecules"},{"id":16,"hu":"Neuron elmélet, az idegsejt felépítése, idegsejt típusok, hormonális és idegi jelátvitel","en":"The neuron doctrine, neuronal structure and cell types, hormonal and neural signaling"},{"id":17,"hu":"Serkentő- és gátló poszt-szinaptikus potenciál","en":"Excitatory and inhibitory postsynaptic potentials"},{"id":18,"hu":"Nyugalmi- és akciós potenciál","en":"Resting and action potentials"},{"id":19,"hu":"Ioncsatornák, gap junction","en":"Ion channels and gap junctions"},{"id":20,"hu":"Receptorok az idegrendszerben","en":"Receptors in the nervous system"},{"id":21,"hu":"Ionpumpák","en":"Ion pumps"},{"id":22,"hu":"Szinapszisok","en":"Synapses"},{"id":23,"hu":"Neurotranszmitterek","en":"Neurotransmitters"},{"id":24,"hu":"Az immunitás általános alapelvei","en":"General principles of immunity"},{"id":25,"hu":"Öröklött immunitás","en":"Innate immunity"},{"id":26,"hu":"Gyulladás","en":"Inflammation"},{"id":27,"hu":"Az öröklött és az adaptív immunrendszer együttműködik","en":"Coordination of innate and adaptive immunity"},{"id":28,"hu":"A celluláris és a humorális immunválasz fázisai","en":"Phases of cellular and humoral immune responses"},{"id":29,"hu":"A vérsejtek képződése","en":"Blood cell formation"},{"id":30,"hu":"Klonális szelekció és immunológiai memória","en":"Clonal selection and immunological memory"},{"id":31,"hu":"Immunológiai tolerancia és autoimmunbetegségek","en":"Immune tolerance and autoimmune diseases"},{"id":32,"hu":"Antitestek, antigének és epitópok","en":"Antibodies, antigens, and epitopes"},{"id":33,"hu":"B sejtek érése, osztályváltás","en":"B-cell maturation and class switching"},{"id":34,"hu":"Az antitest diverzitás létrehozása","en":"Generation of antibody diversity"},{"id":35,"hu":"T sejt receptorok – alap követelmények","en":"T-cell receptors (basic requirements)"},{"id":36,"hu":"MHC fehérjék","en":"MHC proteins"},{"id":37,"hu":"5 fogalom az immunbiológia témaköréből","en":"Five concepts in immunobiology"},{"id":38,"hu":"Kromoszóma imprinting és embrionális indukció","en":"Chromosomal imprinting and embryonic induction"},{"id":39,"hu":"Anyai hatás","en":"Maternal effects"},{"id":40,"hu":"A zigóta génjei","en":"Zygotic genes"},{"id":41,"hu":"Hox gének, homeiózis, atavizmus","en":"Hox genes, homeosis, and atavism"},{"id":42,"hu":"In vitro mutagenezis, géncserés egerek, fejlődési rendellenességek","en":"In vitro mutagenesis, gene replacement in mice, and developmental disorders"},{"id":43,"hu":"A végtagok fejlődése","en":"Limb development"},{"id":44,"hu":"Agresszió és dominancia genetikája – alapkövetelmények szerint","en":"Genetics of aggression and dominance (basic requirements)"},{"id":45,"hu":"Okosság vagy bátorság, addikció, bizalom, monogámia, párválasztás és hűség genetikája","en":"Genetics of intelligence or courage, addiction, trust, monogamy, mate choice, and fidelity"},{"id":46,"hu":"A biotechnológia általános aspektusai és társadalmi ellenállás","en":"General aspects of biotechnology and public opposition"},{"id":47,"hu":"Klónozás","en":"Cloning"},{"id":48,"hu":"Genetikai rekombináció a géntechnológiában","en":"Genetic recombination in genetic engineering"},{"id":49,"hu":"Génbevitel tenyésztett sejtekbe, az idegen gének kifejeződése","en":"Gene transfer into cultured cells and expression of foreign genes"},{"id":50,"hu":"Génbevitel élő egyedekbe – alapkövetelmények szerint","en":"Gene transfer into living organisms (basic requirements)"},{"id":51,"hu":"Rekombináns fehérjék","en":"Recombinant proteins"},{"id":52,"hu":"Antitest technológiák","en":"Antibody technologies"},{"id":53,"hu":"Antibiotikumok","en":"Antibiotics"},{"id":54,"hu":"Genetikailag módosított haszonnövények – alapkövetelmények szerint","en":"Genetically modified crops (basic requirements)"},{"id":55,"hu":"Genetikailag módosított haszonállatok","en":"Genetically modified livestock"},{"id":56,"hu":"A rákképződés általános alapelvei","en":"General principles of cancer development"},{"id":57,"hu":"Onkogének – alapkövetelmények szerint","en":"Oncogenes (basic requirements)"},{"id":58,"hu":"Tumorszupresszor gének – alapkövetelmények szerint","en":"Tumor suppressor genes (basic requirements)"},{"id":59,"hu":"Virális onkogének - alapkövetelmények szerint","en":"Viral oncogenes (basic requirements)"},{"id":60,"hu":"Két-találat és több-találat hipotézisek","en":"Two-hit and multiple-hit hypotheses"},{"id":61,"hu":"A gyulladás szerepe a rákképződésben és Helicobacter pylori","en":"The role of inflammation in cancer development and Helicobacter pylori"},{"id":62,"hu":"A proto-onkogének felfedezése","en":"The discovery of proto-oncogenes"},{"id":63,"hu":"p53 - alapkövetelmények szerint","en":"p53 (basic requirements)"},{"id":64,"hu":"Metasztázis","en":"Metastasis"},{"id":65,"hu":"A rák biológiájának általános aspektusai: öröklődés, penetrancia, alapítóhatás","en":"General aspects of cancer biology: inheritance, penetrance, and the founder effect"},{"id":66,"hu":"Kromoszómák, citogenetika","en":"Chromosomes and cytogenetics"},{"id":67,"hu":"kromoszóma számbeli rendellenességek","en":"Numerical chromosomal abnormalities"},{"id":68,"hu":"Kromoszóma szerkezetbeli rendellenességek","en":"Structural chromosomal abnormalities"},{"id":69,"hu":"Meiózis + genetikai mozaikosság","en":"Meiosis and genetic mosaicism"},{"id":70,"hu":"A betegségek általános aspektusai","en":"General aspects of diseases"},{"id":71,"hu":"Heterozigóta fölény","en":"Heterozygote advantage"},{"id":72,"hu":"Cisztás fibrózis, fenilketonuria, sarlósejtes vérszegénység","en":"Cystic fibrosis, phenylketonuria, and sickle cell anemia"},{"id":73,"hu":"SCID, Duchenne-féle muszkuláris disztrófia","en":"SCID and Duchenne muscular dystrophy"},{"id":74,"hu":"A komplex betegségek általános jellemzői, környezeti tényezők","en":"General characteristics of complex diseases and environmental factors"},{"id":75,"hu":"Gyulladás szerepe az érelmeszesedésben, a folyamat fontosabb mediátorai","en":"The role of inflammation in atherosclerosis and its major mediators"},{"id":76,"hu":"Familiáris hiperkoleszterinémia","en":"Familial hypercholesterolemia"},{"id":77,"hu":"2-es tipusu diabetesz, inzulin rezisztencia, 1-es típusú diabetesz genetikai vonatkozásai","en":"Type 2 diabetes, insulin resistance, and the genetics of type 1 diabetes"},{"id":78,"hu":"Az Ichtiosis, Psoriasis és az Atópiás Dermatitis bőrbetegségek kialakulásában szerepet játszó faktorok","en":"Factors involved in ichthyosis, psoriasis, and atopic dermatitis"},{"id":79,"hu":"Az Alopecia, Vitiligo bőrbetegségek kialakulásában szerepet játszó faktorok","en":"Factors involved in alopecia and vitiligo"},{"id":80,"hu":"A leptin jelút szerepe az elhízásban","en":"The role of leptin signaling in obesity"},{"id":81,"hu":"A fehér barna és bézs zsírszövet genetikája és szerepük az elhízásban","en":"Genetics of white, brown, and beige adipose tissue and their roles in obesity"},{"id":82,"hu":"Stressz, szorongás, depresszió és öngyilkosság","en":"Stress, anxiety, depression, and suicide"},{"id":83,"hu":"Skizofrénia","en":"Schizophrenia"},{"id":84,"hu":"Huntington kór","en":"Huntington’s disease"},{"id":85,"hu":"Parkinson kór","en":"Parkinson’s disease"},{"id":86,"hu":"Alzheimer kór","en":"Alzheimer’s disease"},{"id":87,"hu":"Az őssejtek általános aspektusai","en":"General aspects of stem cells"},{"id":88,"hu":"Embrionális őssejtek","en":"Embryonic stem cells"},{"id":89,"hu":"Felnőtt őssejtek","en":"Adult stem cells"},{"id":90,"hu":"Indukált pluripotens őssejtek","en":"Induced pluripotent stem cells"},{"id":91,"hu":"Regeneratív medicina – alapkövetelmények szerint","en":"Regenerative medicine (basic requirements)"},{"id":92,"hu":"Génterápia, a génterápia sikerei és kudarcai","en":"Gene therapy: successes and failures"},{"id":93,"hu":"Vakcinák, oltásellenesség","en":"Vaccines and opposition to vaccination"},{"id":94,"hu":"Az emberi mikrobiom: kapcsolatformák, enterotípusok, pán-genom","en":"The human microbiome: types of interaction, enterotypes, and the pangenome"},{"id":95,"hu":"A mikrobiom szerepe: elhízás, viselkedés kontroll, bélférgek szerepe","en":"The role of the microbiome in obesity and behavior, and the role of intestinal worms"},{"id":96,"hu":"Bélflóra: enterotípusok, mikrobiom nélküli egerek","en":"Gut microbiota: enterotypes and germ-free mice"},{"id":97,"hu":"A modern orvostudomány fogalmai (evidencia-alapú orvoslás, személyre-szabott orvoslás, stb.)","en":"Concepts in modern medicine, including evidence-based and personalized medicine"},{"id":98,"hu":"Genom/exom szekvenálás szerepe a ritka betegségek diagnosztikájában, kezelésében, példákkal","en":"Genome and exome sequencing in the diagnosis and treatment of rare diseases, with examples"},{"id":99,"hu":"HapMap Projekt, Genom-szintű Asszociációs Vizsgálatok (GWA)","en":"The HapMap Project and genome-wide association studies (GWAS)"},{"id":100,"hu":"Millió Genom Projekt, Humán Mikrobiom Projekt, ENCODE Projekt","en":"The Million Genome Project, Human Microbiome Project, and ENCODE Project"},{"id":101,"hu":"Mendeli betegségek genetikai térképezése","en":"Genetic mapping of Mendelian diseases"},{"id":102,"hu":"Komplex betegségekre hajlamosító gének térképezése, relatív kockázat","en":"Mapping genes that predispose to complex diseases and relative risk"},{"id":103,"hu":"Haplotípus és genetikai rekombináció","en":"Haplotypes and genetic recombination"},{"id":104,"hu":"A genomikák típusai és jellemzői","en":"Types and characteristics of genomics and related omics fields"}],"extra":[{"id":1,"hu":"A molekuláris klónozás és a PCR enzimei","en":"Enzymes used in molecular cloning and PCR"},{"id":2,"hu":"Gél visszatartás, footprint analízis és Autoradiográfia","en":"Gel shift and footprinting assays, and autoradiography"},{"id":3,"hu":"Új generációs szekvenálás: RNS-szekvenálás, Metiláció vizsgálat, Chip-Seq","en":"Next-generation sequencing: RNA sequencing, methylation analysis, and ChIP-seq"},{"id":4,"hu":"FRET, in situ hibridizáció, áramlási citometria és FACS","en":"FRET, in situ hybridization, flow cytometry, and FACS"},{"id":5,"hu":"RFLP, kromatin immunprecipitáció (ChIP) és DNS metilációs analízis","en":"RFLP, chromatin immunoprecipitation (ChIP), and DNA methylation analysis"},{"id":6,"hu":"Citokinek és növekedési faktorok","en":"Cytokines and growth factors"},{"id":7,"hu":"A Jak/Stat útvonal és annak gátlása","en":"The JAK/STAT pathway and its inhibition"},{"id":8,"hu":"A Hedgehog és a Delta/Notch jelutak és Morfogének","en":"Hedgehog and Delta/Notch signaling pathways and morphogens"},{"id":9,"hu":"Az apoptózis általános sajátságai","en":"General features of apoptosis"},{"id":10,"hu":"Apoptózis - belső jelút","en":"Apoptosis: the intrinsic pathway"},{"id":11,"hu":"Apoptózis – külső jelút","en":"Apoptosis: the extrinsic pathway"},{"id":12,"hu":"A p53 szerepe az apoptózisban és Az apoptózis gátlása túlélési faktorok által (3 mód)","en":"The role of p53 in apoptosis and three ways survival factors inhibit apoptosis"},{"id":13,"hu":"Az inzulin jelút és a diabetes","en":"The insulin signaling pathway and diabetes"},{"id":14,"hu":"Fényérzékelés","en":"Light perception"},{"id":15,"hu":"5 jelmolekula funkciója","en":"Functions of five signaling molecules"},{"id":16,"hu":"5 fogalom a jelutak témaköréből","en":"Five concepts in signaling pathways"},{"id":17,"hu":"Neuromoduláció","en":"Neuromodulation"},{"id":18,"hu":"LTP – memória","en":"Long-term potentiation (LTP) and memory"},{"id":19,"hu":"5 fogalom az idegi kommunikáció témaköréből","en":"Five concepts in neural communication"},{"id":20,"hu":"A sejt meghatározottság elméletei és a hematopoezis növekedési- és transzkripciós faktorai","en":"Theories of cell determination, and growth and transcription factors in hematopoiesis"},{"id":21,"hu":"T sejt receptorok","en":"T-cell receptors"},{"id":22,"hu":"A dendritikus sejtek és a természetes ölő sejtek funkciói","en":"Functions of dendritic cells and natural killer cells"},{"id":23,"hu":"A T sejtek típusai és azok funkciói","en":"Types and functions of T cells"},{"id":24,"hu":"MHC I. és II. fehérjék","en":"MHC class I and class II proteins"},{"id":25,"hu":"5 fogalom az immunbiológia témaköréből","en":"Five concepts in immunobiology"},{"id":26,"hu":"5 fogalom az egyedfejlődés témaköréből","en":"Five concepts in developmental biology"},{"id":27,"hu":"Gének és nevelés és Viselkedés és genetikai program","en":"Genes and upbringing, and behavior and genetic programs"},{"id":28,"hu":"A viselkedés iskolái (társadalomtudományi, pszichológiai, evolúciós)","en":"Schools of thought on behavior: social science, psychological, and evolutionary approaches"},{"id":29,"hu":"Agresszió, dominancia és impulzivitás genetikája – extrakövetelmények szerint","en":"Genetics of aggression, dominance, and impulsivity (extra requirements)"},{"id":30,"hu":"Az önzetlenség és kíváncsiság genetikája","en":"Genetics of altruism and curiosity"},{"id":31,"hu":"Az intelligencia genetikája és párválasztás","en":"Genetics of intelligence and mate choice"},{"id":32,"hu":"A beszéd genetikája és biológiája","en":"The genetics and biology of speech"},{"id":33,"hu":"Szociál-darwinizmus és eugenika","en":"Social Darwinism and eugenics"},{"id":34,"hu":"Az addikció és homoszexualitás genetikája","en":"Genetics of addiction and homosexuality"},{"id":35,"hu":"Epigenetika és viselkedés","en":"Epigenetics and behavior"},{"id":36,"hu":"5 fogalom a gének és viselkedés témaköréből","en":"Five concepts in genes and behavior"},{"id":37,"hu":"Kimérák, hibridek","en":"Chimeras and hybrids"},{"id":38,"hu":"Társadalmi aggodalmak a biotechnológiával, az őssejtekkel és a géntechnológiával szemben","en":"Public concerns about biotechnology, stem cells, and genetic engineering"},{"id":39,"hu":"Génbevitel embrionális őssejtekbe, adeno-asszociált vírus vektorok, a génkifejeződés szabályozása, sejttípus-specifikus génexpresszió","en":"Gene transfer into embryonic stem cells, adeno-associated viral vectors, regulation of gene expression, and cell type-specific gene expression"},{"id":40,"hu":"Génkiütött állatok","en":"Gene knockout animals"},{"id":41,"hu":"in vivo RNS interferencia és rekombináns antitestek","en":"In vivo RNA interference and recombinant antibodies"},{"id":42,"hu":"Fehérjemérnökség és GMO történelem","en":"Protein engineering and the history of GMOs"},{"id":43,"hu":"Genetikailag módosított haszonnövények – extrakövetelmények szerint","en":"Genetically modified crops (extra requirements)"},{"id":44,"hu":"Genetikailag módosított mikroorganizmusok és génmódosított ember","en":"Genetically modified microorganisms and human genetic modification"},{"id":45,"hu":"5 fogalom a biotechnológia és géntechnológia témaköréből","en":"Five concepts in biotechnology and genetic engineering"},{"id":46,"hu":"Onkogének – extrakövetelmények szerint","en":"Oncogenes (extra requirements)"},{"id":47,"hu":"Tumorszupresszor gének – extrakövetelmények szerint","en":"Tumor suppressor genes (extra requirements)"},{"id":48,"hu":"Virális onkogének - extrakövetelmények szerint","en":"Viral oncogenes (extra requirements)"},{"id":49,"hu":"Proto-onkogének","en":"Proto-oncogenes"},{"id":50,"hu":"p53 - extrakövetelmények szerint","en":"p53 (extra requirements)"},{"id":51,"hu":"Metasztázis és pre-metasztatikus niche elmélet","en":"Metastasis and the pre-metastatic niche theory"},{"id":52,"hu":"A rákképződés új elméletei és parazita tumorsejtek","en":"New theories of cancer development and parasitic tumor cells"},{"id":53,"hu":"Tumor terápia: hagyományos terápiák, génterápia","en":"Cancer treatment: conventional therapies and gene therapy"},{"id":54,"hu":"tumor terápia: onkolitikus viroterápia, Immunterápia, és farmakoterápia","en":"Cancer treatment: oncolytic virotherapy, immunotherapy, and pharmacotherapy"},{"id":55,"hu":"Tumor diagnosztika","en":"Cancer diagnostics"},{"id":56,"hu":"5 fogalom a rák biológiája témaköréből","en":"Five concepts in cancer biology"},{"id":57,"hu":"Cisztás fibrózis – extra követelmények szerint","en":"Cystic fibrosis (extra requirements)"},{"id":58,"hu":"Talasszémiák, galaktozémia, hemofilia","en":"Thalassemias, galactosemia, and hemophilia"},{"id":59,"hu":"Marfan szindróma, akondroplázia, albinizmus,","en":"Marfan syndrome, achondroplasia, and albinism"},{"id":60,"hu":"Tay-Sachs betegség, veleszületett mellékvesekéreg hiperplázia","en":"Tay–Sachs disease and congenital adrenal hyperplasia"},{"id":61,"hu":"A színlátás genetikai zavarai","en":"Genetic disorders of color vision"},{"id":62,"hu":"Az elhízás genetikai háttere – extrakövetelmények szerint","en":"The genetic basis of obesity (extra requirements)"},{"id":63,"hu":"A proopiomelanokortin jelút szerepe az elhízásban","en":"The role of proopiomelanocortin signaling in obesity"},{"id":64,"hu":"Ismertessen néhány, a kardiovaszkuláris betegségek kialakulásának rizikóját csökkentő génvariánst","en":"Examples of genetic variants that lower cardiovascular disease risk"},{"id":65,"hu":"Mikroorganizmusok, nem-kódolo RNS-ek es a diabétesz kapcsolata","en":"Links between microorganisms, non-coding RNAs, and diabetes"},{"id":66,"hu":"Hiperszenzitivitási reakciók és a bőrbetegségek kapcsolata","en":"Links between hypersensitivity reactions and skin diseases"},{"id":67,"hu":"5 fogalom a betegségek témaköréből","en":"Five concepts in disease biology"},{"id":68,"hu":"Szimbionták, kommenzalisták, pathobionták, paraziták – az emberi mikrobiom","en":"Symbionts, commensals, pathobionts, and parasites in the human microbiome"},{"id":69,"hu":"Az elme betegségeinek általános aspektusai: egyediség, tünet és ok, hipotézisek, pszichoterápia, biológiai megközelítések és a neurotranszmitterek szerepe","en":"General aspects of mental disorders: individuality, symptoms and causes, hypotheses, psychotherapy, biological approaches, and the role of neurotransmitters"},{"id":70,"hu":"A HPA tengely működése","en":"The hypothalamic–pituitary–adrenal (HPA) axis"},{"id":71,"hu":"Szorongás– extrakövetelmények szerint","en":"Anxiety (extra requirements)"},{"id":72,"hu":"Depresszió – extrakövetelmények szerint","en":"Depression (extra requirements)"},{"id":73,"hu":"Skizofrénia – extrakövetelmények szerint","en":"Schizophrenia (extra requirements)"},{"id":74,"hu":"Prion betegség, trinukleotid ripít betegségek és amiotrófiás laterálszklerózis (ALS)","en":"Prion diseases, trinucleotide repeat disorders, and amyotrophic lateral sclerosis (ALS)"},{"id":75,"hu":"Parkinson kór – extrakövetelmények szerint","en":"Parkinson’s disease (extra requirements)"},{"id":76,"hu":"Alzheimer kór - extrakövetelmények szerint","en":"Alzheimer’s disease (extra requirements)"},{"id":77,"hu":"Embrionális őssejtek – extrakövetelmények szerint","en":"Embryonic stem cells (extra requirements)"},{"id":78,"hu":"Regeneratív medicina – extrakövetelmények szerint","en":"Regenerative medicine (extra requirements)"},{"id":79,"hu":"Mezenchimális őssejtek","en":"Mesenchymal stem cells"},{"id":80,"hu":"Indukált pluripotens őssejtek","en":"Induced pluripotent stem cells"},{"id":81,"hu":"Az őssejtek alkalmazásai","en":"Applications of stem cells"},{"id":82,"hu":"A génterápia sikerei és kudarcai","en":"Successes and failures of gene therapy"},{"id":83,"hu":"Vakcinák – extrakövetelmények szerint","en":"Vaccines (extra requirements)"},{"id":84,"hu":"5 fogalom a molekuláris terápiák témaköréből","en":"Five concepts in molecular therapies"},{"id":85,"hu":"A genetikai tesztelés típusai","en":"Types of genetic testing"},{"id":86,"hu":"Gyakori és Ritka Variáns Hipotézisek a komplex betegségek térképezésében","en":"Common- and rare-variant hypotheses for mapping complex diseases"},{"id":87,"hu":"A genetikai rekombináció értelme, üvegnyakhatás és rendszerbiológia","en":"The significance of genetic recombination, the bottleneck effect, and systems biology"},{"id":88,"hu":"Farmakogenomika és Nutrigenomika","en":"Pharmacogenomics and nutrigenomics"},{"id":89,"hu":"Epigenomika, Humán Epigenom Project","en":"Epigenomics and the Human Epigenome Project"},{"id":90,"hu":"5 fogalom a molekuláris medicina témaköréből","en":"Five concepts in molecular medicine"},{"id":91,"hu":"Ideghálózatok vizsgálata, optogenetika","en":"Studying neural networks and optogenetics"},{"id":92,"hu":"A Cre-loxP rendszer","en":"The Cre-loxP system"},{"id":93,"hu":"CRISPR/Cas9","en":"CRISPR/Cas9"},{"id":94,"hu":"A tetraciklin indukciós rendszer","en":"The tetracycline-inducible system"},{"id":95,"hu":"Nanomedicina","en":"Nanomedicine"},{"id":96,"hu":"Második generációs vs. harmadik generációs szekvenálás","en":"Second- and third-generation sequencing"},{"id":97,"hu":"5 fogalom a genomika témaköréből","en":"Five concepts in genomics"},{"id":98,"hu":"5 fogalom az orvoslás trendjei témaköréből","en":"Five concepts in trends in medicine"},{"id":99,"hu":"A modern orvoslás trendjei – extra követelmény","en":"Trends in modern medicine (extra requirements)"},{"id":100,"hu":"A modern gyógyítás problémái és jövőbeni megoldási lehetőségek","en":"Challenges in modern medicine and potential future solutions"},{"id":101,"hu":"Alternatív medicina","en":"Alternative medicine"},{"id":102,"hu":"A vizsgáztató választ egy tételt","en":"The examiner chooses one topic","choice":"examiner"},{"id":103,"hu":"A vizsgázó választ egy tételt","en":"The examinee chooses one topic","choice":"student"}]}}
 </script>
+<script id="banks-de" type="application/json">
+{
+  "DE-I": { "extra": [], "core": [
+    {"id":1,"de":"Modelle in der Biologie"},
+    {"id":2,"de":"Geschichte der Zellbiologie und Molekulargenetik"},
+    {"id":3,"de":"Was ist Leben?"},
+    {"id":4,"de":"Zelltheorie"},
+    {"id":5,"de":"Keimtheorie"},
+    {"id":6,"de":"Prokaryotische Zelle"},
+    {"id":7,"de":"Eukaryotische Zelle"},
+    {"id":8,"de":"Der Ursprung des Lebens"},
+    {"id":9,"de":"Der Ursprung der Zelle"},
+    {"id":10,"de":"Der Ursprung der Mehrzelligkeit"},
+    {"id":11,"de":"Chemische Elemente des Lebens"},
+    {"id":12,"de":"Kleine Moleküle der Zellen"},
+    {"id":13,"de":"Lipide"},
+    {"id":14,"de":"Kohlenhydraten"},
+    {"id":15,"de":"DNA ist das Erbmaterial"},
+    {"id":16,"de":"Struktur der DNA"},
+    {"id":17,"de":"Struktur der RNA"},
+    {"id":18,"de":"RNAs der Proteinsynthese: mRNA, tRNA, rRNA"},
+    {"id":19,"de":"Nichtkodierende RNAs: snRNA, snoRNA, mikroRNA, siRNA, AntisenseRNAs, lncRNAs usw."},
+    {"id":20,"de":"allgemeine Struktur der Gene"},
+    {"id":21,"de":"Aminosäuren"},
+    {"id":22,"de":"Struktur der Proteine"},
+    {"id":23,"de":"Funktionale Domänen der Proteine"},
+    {"id":24,"de":"Lebensdauer und Abbau von Proteinen"},
+    {"id":25,"de":"Eigenschaften der Enzyme, Beispiele für Enzyme"},
+    {"id":26,"de":"Enzymregulation"},
+    {"id":27,"de":"Zellkern und Chromosomen"},
+    {"id":28,"de":"Zytogenetik"},
+    {"id":29,"de":"Zellkernplasma"},
+    {"id":30,"de":"Zytoplasma"},
+    {"id":31,"de":"Zellkerntransport von Proteinen"},
+    {"id":32,"de":"Transport von RNAs aus dem Zellkern ins Zytoplasma"},
+    {"id":33,"de":"Membranstruktur des Zytoplasmas"},
+    {"id":34,"de":"Transport von kleinen Molekülen"},
+    {"id":35,"de":"Transport von Ionen durch die Membran"},
+    {"id":36,"de":"Glattes ER"},
+    {"id":37,"de":"Raues ER"},
+    {"id":38,"de":"kotranslationaler Transport auf der ER-Membran"},
+    {"id":39,"de":"Vesikulärer Transport"},
+    {"id":40,"de":"Endozytose und Exozytose"},
+    {"id":41,"de":"Proteintransport zum Lysosom"},
+    {"id":42,"de":"Protein Transport ins Zellmembran"},
+    {"id":43,"de":"Struktur und Typen der Mitochondrien"},
+    {"id":44,"de":"Mitochondriales Genom"},
+    {"id":45,"de":"Grundlagen der oxidativen Phosphorylierung"},
+    {"id":46,"de":"Proteintransport zu den Mitochondrien"},
+    {"id":47,"de":"Peroxisom, Lysosom"},
+    {"id":48,"de":"Struktur der Chloroplasten"},
+    {"id":49,"de":"Grundlagen der Photosynthese"},
+    {"id":50,"de":"Zytoskelett"},
+    {"id":51,"de":"Kernskelett"},
+    {"id":52,"de":"Molekulare Motoren"},
+    {"id":53,"de":"Extrazelluläre Matrix"},
+    {"id":54,"de":"Zelladhäsion"},
+    {"id":55,"de":"Zellbewegung"},
+    {"id":56,"de":"Die DNA Replikation"},
+    {"id":57,"de":"Mutation, Typen der Mutationen"},
+    {"id":58,"de":"Korrektur der Mutationen"},
+    {"id":59,"de":"Der Genetischer Kode"},
+    {"id":60,"de":"Andere Kode und Programme in DNA"},
+    {"id":61,"de":"Transkriptionsregulation bei Prokaryoten: Operon Theorie"},
+    {"id":62,"de":"Regulation der Transkription bei Eukaryoten"},
+    {"id":63,"de":"Transkriptionsfaktoren"},
+    {"id":64,"de":"Promoter, Enhancer"},
+    {"id":65,"de":"Spleißen"},
+    {"id":66,"de":"Kappen"},
+    {"id":67,"de":"Polyadenylierung"},
+    {"id":68,"de":"RNA-Editierung"},
+    {"id":69,"de":"Aufbau der Ribosomen"},
+    {"id":70,"de":"Translation bei Prokaryoten"},
+    {"id":71,"de":"Translation bei Eukaryoten"},
+    {"id":72,"de":"Proteinfaltung"},
+    {"id":73,"de":"Chemische Modifikationen der Proteine: Glykosylierung, Phosphorylierung, Methylierung, Acetylierung, Proteolytische Spaltung"},
+    {"id":74,"de":"Mitose"},
+    {"id":75,"de":"Meiose"},
+    {"id":76,"de":"Regulierung des Zellzyklus"},
+    {"id":77,"de":"Molekulare Klonierung"},
+    {"id":78,"de":"PCR"},
+    {"id":79,"de":"Gelelektrophorese und Gelretardierungs- und Fingerabdruckanalyse"},
+    {"id":80,"de":"Immunhistochemie, Immunzytochemie"},
+    {"id":81,"de":"Blot-Techniken,"},
+    {"id":82,"de":"In-situ-Hybridisierung, Chromatin-Immunpräzipitation"},
+    {"id":83,"de":"Durchflusszytometrie und FACS, Reportergene"},
+    {"id":84,"de":"Lichtmikroskopie"},
+    {"id":85,"de":"Fluoreszenz Mikroskopie, FRET"},
+    {"id":86,"de":"Elektronmikroskopie"},
+    {"id":87,"de":"Vorbereitung der Mikroskopischen Proben"},
+    {"id":88,"de":"Zellkulturtechniken und Zell-linien"},
+    {"id":89,"de":"StudentIN wählt","choice":"student"},
+    {"id":90,"de":"Prüfer wählt","choice":"examiner"}
+  ] },
+  "DE-II": { "extra": [], "core": [
+    {"id":1,"de":"Kurze Taxonomie der Bakterien"},
+    {"id":2,"de":"Plasmide"},
+    {"id":3,"de":"Transformation"},
+    {"id":4,"de":"Konjugation"},
+    {"id":5,"de":"Transduktion"},
+    {"id":6,"de":"Rekombination"},
+    {"id":7,"de":"Resistenz gegen Antibiotika"},
+    {"id":8,"de":"Bakteriophagen"},
+    {"id":9,"de":"Pathogene Mycoten"},
+    {"id":10,"de":"Humanes Mikrobiom-Projekt"},
+    {"id":11,"de":"Mikrobielle Netzwerke, Untersuchung des Mikrobioms"},
+    {"id":12,"de":"Interaktion zwischen Wirt und Mikroben"},
+    {"id":13,"de":"Mikrobiom und die komplexe Krankheiten"},
+    {"id":14,"de":"Molekularbiologie, und Lebenszyklus der Viren"},
+    {"id":15,"de":"Taxonomie der Viren (Baltimoore System)"},
+    {"id":16,"de":"Herpesviren"},
+    {"id":17,"de":"Retroviren"},
+    {"id":18,"de":"Grippeviren"},
+    {"id":19,"de":"Coronaviren"},
+    {"id":20,"de":"Prionen, Prionkrankheit"},
+    {"id":21,"de":"Grundbegriffe der Parasitologie,"},
+    {"id":22,"de":"eukaryotische einzellige Parasiten (Protozoen): Schlafkrankheit, Malaria,"},
+    {"id":23,"de":"Giardia, Toxoplasma"},
+    {"id":24,"de":"Leishmaniose, Trichomonas, Amöbose"},
+    {"id":25,"de":"eukaryotische mehrzellige Parasiten: Bandwurm, Ascaris, Enterobius, Trichinella"},
+    {"id":26,"de":"Formen der Zellkommunikation"},
+    {"id":27,"de":"Allgemeine Eigenschaften der Signalisierungspfaden"},
+    {"id":28,"de":"Morphogene"},
+    {"id":29,"de":"Signalwege ohne Rezeptoren"},
+    {"id":30,"de":"Intrazelluläre Rezeptoren"},
+    {"id":31,"de":"Ionotrope Rezeptoren"},
+    {"id":32,"de":"G-Protein-gekoppelte Rezeptoren"},
+    {"id":33,"de":"Enzymgebundene Rezeptoren"},
+    {"id":34,"de":"Sekundäre Botenstoffe"},
+    {"id":35,"de":"Intrazelluläre Signalproteine"},
+    {"id":36,"de":"Phosphorylierungskaskade"},
+    {"id":37,"de":"Proteolytische Kaskade"},
+    {"id":38,"de":"Regulierung des Ca2+ -Spiegels"},
+    {"id":39,"de":"Zytokine und Wachstumsfaktoren"},
+    {"id":40,"de":"G-Protein-gekoppelte rezeptorvermittelte Signalwege"},
+    {"id":41,"de":"Enzymgebundene rezeptorvermittelte Signalwege"},
+    {"id":42,"de":"Rezeptor-Tyrosin-Kinase und Ras/MAP-Kinase-Signalweg"},
+    {"id":43,"de":"Jak / Stat-Signalweg"},
+    {"id":44,"de":"TGF-β / SMAD-Signalweg"},
+    {"id":45,"de":"NF-kappa-B-Signalweg"},
+    {"id":46,"de":"Signalweg Sonic Hedgehog"},
+    {"id":47,"de":"Delta-Notch-Signalweg"},
+    {"id":48,"de":"Insulin Signalweg"},
+    {"id":49,"de":"Phototransduktion"},
+    {"id":50,"de":"Typen des Zelltodes"},
+    {"id":51,"de":"Intrinsischer Weg der Apoptose"},
+    {"id":52,"de":"Extrinsischer Weg der Apoptose"},
+    {"id":53,"de":"Caspase-und, Bcl-2 Proteine"},
+    {"id":54,"de":"Autophagie"},
+    {"id":55,"de":"Arten der Autophagie"},
+    {"id":56,"de":"ATG-Gene, Mitophagie"},
+    {"id":57,"de":"Nekrose"},
+    {"id":58,"de":"Aufbau der Nervenzellen"},
+    {"id":59,"de":"Gliazellen, Astrozyten"},
+    {"id":60,"de":"Funktionder Nervenzelle: Ruhepotential"},
+    {"id":61,"de":"Funktionder Nervenzelle: Aktionspotential"},
+    {"id":62,"de":"Arten der Synapsen"},
+    {"id":63,"de":"Grundlagen der neuronalen Kommunikation: EPSP, IPSP, „Alles oder nichts Gesetz“"},
+    {"id":64,"de":"Angst, Depression / Selbstmord"},
+    {"id":65,"de":"Schizophrenie"},
+    {"id":66,"de":"Parkinson-Krankheit"},
+    {"id":67,"de":"Alzheimer-Erkrankung"},
+    {"id":68,"de":"ALS, Prion-Krankheit"},
+    {"id":69,"de":"Trinukleotid-Repeat-Krankheiten, Chorea Huntington"},
+    {"id":70,"de":"Protoonkogene, zellulare Onkogene, virale Onkogene"},
+    {"id":71,"de":"Tumorsuppressorgene"},
+    {"id":72,"de":"zweitreffer Hypothese"},
+    {"id":73,"de":"Mehrtreffer Hypothese"},
+    {"id":74,"de":"Intrazelluläre Signalproteine von Krebs"},
+    {"id":75,"de":"Transkriptionsfaktoren von Krebs"},
+    {"id":76,"de":"Die Rolle des p53 Gens und Proteins in Krebs"},
+    {"id":77,"de":"Mutationen in Genen, die in der DNA-Reparatur beteiligt sind"},
+    {"id":78,"de":"Metastatische Gene"},
+    {"id":79,"de":"Erbliche Krebserkrankungen"},
+    {"id":80,"de":"Moderne Krebstheorien"},
+    {"id":81,"de":"Zelldifferenzierung"},
+    {"id":82,"de":"Embryonale Stammzellen"},
+    {"id":83,"de":"Adulte Stammzellen"},
+    {"id":84,"de":"Induzierte pluripotente Zellen"},
+    {"id":85,"de":"3D Druck der menschlichen Organen"},
+    {"id":86,"de":"Stammzellen Therapie"},
+    {"id":87,"de":"Gentherapie"},
+    {"id":88,"de":"Nanomedizin, Rekombinante Proteine"},
+    {"id":89,"de":"Rekombinante und andere Impfstoffe"},
+    {"id":90,"de":"Zelldifferenzierung: Muskelzellen"},
+    {"id":91,"de":"Zelldifferenzierung: Blutzellen"},
+    {"id":92,"de":"Zelldifferenzierung: Keimzellen"},
+    {"id":93,"de":"Zelldifferenzierung: Epithelzellen"},
+    {"id":94,"de":"Alterungstheorien"},
+    {"id":95,"de":"Alterung in Organen, Geweben und Zellen"},
+    {"id":96,"de":"Beantworten Sie bitte 5 Begriffe"},
+    {"id":97,"de":"Prüfer wählt","choice":"examiner"},
+    {"id":98,"de":"Prüfling/e wählt","choice":"student"}
+  ] },
+  "DE-GG": { "extra": [], "core": [
+    {"id":1,"de":"Mendelsche Genetik, nicht-mendelsche Genetik"},
+    {"id":2,"de":"Geschlechtsgekoppelte Vererbung, Rekombination"},
+    {"id":3,"de":"Mütterliche Vererbung"},
+    {"id":4,"de":"Mütterlicher Effekt"},
+    {"id":5,"de":"Polygenetische Vererbung"},
+    {"id":6,"de":"Eigenschaften der Chromosomen"},
+    {"id":7,"de":"Chromosomale Störungen: Strukturelle Chromosomenaberrationen"},
+    {"id":8,"de":"Chromosomale Störungen: Numerische Chromosomenaberrationen"},
+    {"id":9,"de":"Geschlechtsgekoppelte monogene Erbkrankheiten"},
+    {"id":10,"de":"Geschlechtschromosomen-gebundene Erkrankungen"},
+    {"id":11,"de":"Genetische Mosaiken"},
+    {"id":12,"de":"Non-Disjunktion der Chromosomen"},
+    {"id":13,"de":"Autosomale Störungen"},
+    {"id":14,"de":"Regulierung der Transkription"},
+    {"id":15,"de":"Posttranskriptionelle Prozesse"},
+    {"id":16,"de":"RNA-Interferänz"},
+    {"id":17,"de":"Regulierung der Translation"},
+    {"id":18,"de":"Posttranslationale Prozesse"},
+    {"id":19,"de":"Epigenetische Regulation und Vererbung,"},
+    {"id":20,"de":"Epigenetische Modifikationen des Genoms"},
+    {"id":21,"de":"Modellorganismen in der Entwicklungsgenetik"},
+    {"id":22,"de":"Zelldifferenzierung"},
+    {"id":23,"de":"Genetische Kontrolle der Embryonalentwicklung"},
+    {"id":24,"de":"Morphogenese"},
+    {"id":25,"de":"Geschlechtsentwicklung"},
+    {"id":26,"de":"molekulare Regulation der Keimbahnbildung"},
+    {"id":27,"de":"Genomprogramme, Omiken"},
+    {"id":28,"de":"Kodierende Regionen des menschlichen Genoms"},
+    {"id":29,"de":"Die nicht-kodierende Regionen des menschlichen Genoms"},
+    {"id":30,"de":"Pseudogene und Genfragmente"},
+    {"id":31,"de":"Repetitive Sequenzen"},
+    {"id":32,"de":"Transposons, LTR, und Nicht-LTR Retrotransposonen"},
+    {"id":33,"de":"Heterozygoter Vorteil"},
+    {"id":34,"de":"Mukoviszidose"},
+    {"id":35,"de":"Sichelzellenanämie"},
+    {"id":36,"de":"Phenylketonurie"},
+    {"id":37,"de":"SCID"},
+    {"id":38,"de":"Duchenne-Muskeldystrophie"},
+    {"id":39,"de":"familiäre Hypercholesterinämie"},
+    {"id":40,"de":"Thalassämie"},
+    {"id":41,"de":"Galaktosämie"},
+    {"id":42,"de":"Hämophilie"},
+    {"id":43,"de":"Thrombophilie"},
+    {"id":44,"de":"Marfan-Syndrom"},
+    {"id":45,"de":"Achondroplasie"},
+    {"id":46,"de":"Albinismus"},
+    {"id":47,"de":"Tay-Sachs-Krankheit"},
+    {"id":48,"de":"Osteogenesis imperfecta"},
+    {"id":49,"de":"Angeborene Nebennierenhyperplasie"},
+    {"id":50,"de":"monogetischer Form der Adipositas"},
+    {"id":51,"de":"Farbsehschwäche und Farbenblindheit"},
+    {"id":52,"de":"Adipositas, Osteoporose: monogenetische Form"},
+    {"id":53,"de":"natürliche Selektion, sexuelle Selektion"},
+    {"id":54,"de":"Genetische Vielfalt"},
+    {"id":55,"de":"Grundlagen der Populationsgenetik"},
+    {"id":56,"de":"Gen- und Genom-Evolution"},
+    {"id":57,"de":"Synthetische Lebensdauer"},
+    {"id":58,"de":"Das Immunsystem, die Immunzellen"},
+    {"id":59,"de":"Entwicklung der genetischen Vielfalt in B-Zellen"},
+    {"id":60,"de":"Entwicklung der genetischen Vielfalt in T-Zellen"},
+    {"id":61,"de":"Genetische Vielfalt des MHC-Systems"},
+    {"id":62,"de":"Gen-Evolution des Immunsystems"},
+    {"id":63,"de":"Biotechnologie"},
+    {"id":64,"de":"Klonen"},
+    {"id":65,"de":"Chimären und Hybriden"},
+    {"id":66,"de":"GVO"},
+    {"id":67,"de":"Zellkulturen"},
+    {"id":68,"de":"Rekombinante Gentechnik"},
+    {"id":69,"de":"CrispR-Technologie"},
+    {"id":70,"de":"Knockout und transgenische Organismen"},
+    {"id":71,"de":"Rekombinante Proteine, Protein-Engineering"},
+    {"id":72,"de":"Rekombinante Impfstoffe"},
+    {"id":73,"de":"Monoklonale Antikörper"},
+    {"id":74,"de":"Virale Vektoren"},
+    {"id":75,"de":"Nanomedizin"},
+    {"id":76,"de":"Antibiotika"},
+    {"id":77,"de":"Trends in der modernen Medizin"},
+    {"id":78,"de":"Allgemeine Grundlagen der komplexen Krankheiten"},
+    {"id":79,"de":"Umweltfaktoren und komplexe Krankheiten"},
+    {"id":80,"de":"Warum ist die Forschung der komplexen Krankheiten wichtig?"},
+    {"id":81,"de":"Berechnung der Erblichkeit"},
+    {"id":82,"de":"GWAS"},
+    {"id":83,"de":"Seltene Variationen"},
+    {"id":84,"de":"Epigenetische Probleme"},
+    {"id":85,"de":"Statistische Probleme"},
+    {"id":86,"de":"Warum sind die komplexe Krankheiten heutzutage so häufig?"},
+    {"id":87,"de":"Hypothesen"},
+    {"id":88,"de":"Herz-Kreislauf-Erkrankungen"},
+    {"id":89,"de":"Diabetes, Insulinresistenz"},
+    {"id":90,"de":"Adipositas"},
+    {"id":91,"de":"genetischer Hintergrund von Hautkrankheiten"},
+    {"id":92,"de":"Immunologische Erkrankungen"},
+    {"id":93,"de":"Grundlagen der medizinischen Genomik: Begriffe"},
+    {"id":94,"de":"Genetische Tests"},
+    {"id":95,"de":"Pharmakogenomik, Nutrigenomik"},
+    {"id":96,"de":"Genetische Kartierung der Neigungsfaktoren, Haplotyp"},
+    {"id":97,"de":"Häufige Variante Hypothese, Seltene Variante Hypothese, Flaschenhals Effekt"},
+    {"id":98,"de":"Der molekulargenetische Befund"},
+    {"id":99,"de":"Moderne Therapien der Medizin – Siehe in Molekulare Zellbiologie II.: Therapien"},
+    {"id":100,"de":"Typen der Gentherapie"},
+    {"id":101,"de":"Rekombinante Impfstoffe"},
+    {"id":102,"de":"Prüfer wählt","choice":"examiner"},
+    {"id":103,"de":"Prüflinge wählt","choice":"student"}
+  ] }
+}
+</script>
 <script>
   "use strict";
-  const banks = JSON.parse(document.querySelector("#banks").textContent);
+  const banks = Object.assign(
+    JSON.parse(document.querySelector("#banks").textContent),
+    JSON.parse(document.querySelector("#banks-de").textContent)
+  );
+  const germanCourses = {
+    "DE-I": "Molekulare Zellbiologie I",
+    "DE-II": "Molekulare Zellbiologie II",
+    "DE-GG": "Genetik und Genomik"
+  };
+  const isGermanCourse = course => Object.hasOwn(germanCourses, course);
   const byId = id => document.getElementById(id);
-  const cards = [byId("card-0"), byId("card-1")];
+  const cards = [0,1,2,3].map(index=>byId("card-" + index));
   const extraCard = byId("extra-card");
   const wheel = byId("wheel");
   const dialog = byId("choice");
@@ -314,7 +664,8 @@
       spent: "A tételcsere megtörtént", full: "Teljes képernyő", exit: "Kilépés a teljes képernyőből",
       noFull: "A teljes képernyő itt nem érhető el. A böngésző teljes képernyős módját az F11 billentyűvel kapcsolhatod be.",
       examiner: "A vizsgáztató választ egy extra tételt", student: "A vizsgázó választ egy extra tételt",
-      choose: "Extra tételek", placeholder: "Válassz tételt", close: "Bezárás", project: "Kivetítés"
+      choose: "Extra tételek", placeholder: "Válassz tételt", close: "Bezárás", project: "Kivetítés",
+      guideCore: "Itt húzz tételt!", guideExtra: "Itt húzhatsz extra tételt!"
     },
     en: {
       institution: "Department of Medical Biology", course: "Cell Biology and Molecular Genetics", language: "Language", term: "Course",
@@ -327,7 +678,22 @@
       spent: "Topic swap used", full: "Full screen", exit: "Exit full screen",
       noFull: "Full screen is unavailable here. Press F11 to use your browser’s full-screen mode.",
       examiner: "The examiner chooses one extra topic", student: "The examinee chooses one extra topic",
-      choose: "Extra topics", placeholder: "Select a topic", close: "Close", project: "Project topic"
+      choose: "Extra topics", placeholder: "Select a topic", close: "Close", project: "Project topic",
+      guideCore: "Draw your topic here!", guideExtra: "Draw an extra topic here!"
+    },
+    de: {
+      institution: "Institut für Medizinische Biologie", language: "Sprache", term: "Prüfungsfach",
+      station: "Themenziehung für die mündliche Prüfung", core: "Prüfungsthemen",
+      must: "2 Pflichtthemen · getrennte Ziehungen",
+      slot: index => `Thema ${index + 1}`, waiting: "Noch nicht gezogen",
+      draw: index => `Thema ${index + 1} ziehen`, drawn: "Beide Themen gezogen",
+      chooseCore: "Pflichtthema auswählen", next: "Nächste geprüfte Person",
+      swap: "Thema tauschen", allowance: n => `Thementausch · ${n} ${n === 1 ? "Thema kann" : "Themen können"} getauscht werden`,
+      spent: "Thementausch genutzt", full: "Vollbild", exit: "Vollbild verlassen",
+      noFull: "Der Vollbildmodus ist hier nicht verfügbar. Mit F11 können Sie den Vollbildmodus des Browsers einschalten.",
+      examiner: "Die prüfende Person wählt ein Thema", student: "Die geprüfte Person wählt ein Thema",
+      choose: "Prüfungsthemen", placeholder: "Thema auswählen", close: "Schließen", project: "Thema anzeigen",
+      guideCore: "Hier ein Thema ziehen!", guideChoice: "Hier ein Thema auswählen!"
     }
   };
   let language = "hu";
@@ -340,10 +706,25 @@
 
   const t = () => copy[language];
   const bank = () => banks[term];
-  const coreComplete = () => selected.length === cards.length;
+  const isRigorosum = (course, record) => course === "DE-II" && (!record || record.rigorosum === true);
+  const activeRigorosum = () => isRigorosum(term,journalDay.records[journalActive]);
+  const requiredTopics = rigorosum => rigorosum ? 4 : 2;
+  const coreComplete = () => selected.length === requiredTopics(activeRigorosum());
+  const coreChoiceIndex = () => selected.findIndex(row => row.choice);
+  const corePool = (course, rigorosum, index) => banks[rigorosum && index < 2 ? "DE-I" : course].core;
+  const canFinishDraw = record => !!record && !record.selected.some(row=>row.choice) &&
+    (!isRigorosum(record.term,record) || record.selected.length === requiredTopics(true));
+  const rigorosumSlot = index => {
+    const semester = index < 2 ? "I" : "II";
+    const number = index % 2 + 1;
+    return jt(`${semester}. félév · ${number}. tétel`, `Semester ${semester} · Topic ${number}`, `Semester ${semester} · Thema ${number}`);
+  };
   const show = (id, value) => { byId(id).textContent = value; };
   const choose = list => list[Math.floor(Math.random() * list.length)];
   const topicLabel = row => `#${String(row.id).padStart(2, "0")}`;
+  const topicText = (row, lang = language) => row?.[lang] || row?.de || row?.hu || row?.en || "";
+  const courseTitle = (course, lang = language) => germanCourses[course] ||
+    `${copy[lang === "de" ? "hu" : lang].course} ${course}${lang === "en" ? "" : "."}`;
 
   function showCard(card, label, content, filled) {
     card.querySelector(".slot").textContent = label;
@@ -353,34 +734,50 @@
 
   function render() {
     const ui = t();
+    const hasExtra = bank().extra.length > 0;
+    const coreChoice = coreChoiceIndex() >= 0;
+    const rigorosum = activeRigorosum();
     document.documentElement.lang = language;
     byId("languages").setAttribute("aria-label", ui.language);
     byId("courses").setAttribute("aria-label", ui.term);
     document.querySelectorAll("[data-lang]").forEach(button => button.setAttribute("aria-pressed", button.dataset.lang === language));
-    document.querySelectorAll("[data-term]").forEach(button => button.setAttribute("aria-pressed", button.dataset.term === term));
+    document.querySelectorAll("[data-term]").forEach(button => {
+      button.hidden = isGermanCourse(button.dataset.term) !== (language === "de");
+      button.setAttribute("aria-pressed", button.dataset.term === term);
+    });
     show("institution-name", ui.institution);
-    show("course", `${ui.course} ${term}${language === "hu" ? "." : ""}`);
+    show("course", courseTitle(term) + (rigorosum ? " · Rigorosum" : ""));
     show("station-text", ui.station);
-    show("core-label", ui.core[term]);
-    show("core-count", ui.must);
+    show("core-label", language === "de" ? ui.core : ui.core[term]);
+    show("core-count", rigorosum ? "2 Themen aus Semester I · 2 aus Semester II" : ui.must);
+    byId("core-cards").dataset.rigorosum = String(rigorosum);
     cards.forEach((card, i) => {
+      card.hidden = i >= requiredTopics(rigorosum);
+      if (card.hidden) return;
       const row = selected[i];
       const swap = card.querySelector("button");
-      showCard(card, row ? `${ui.slot(i)} · ${topicLabel(row)}` : ui.slot(i), row ? row[language] : ui.waiting, !!row);
+      const slot = rigorosum ? rigorosumSlot(i) : ui.slot(i);
+      showCard(card, row ? `${slot} · ${topicLabel(row)}` : slot, row ? topicText(row) : ui.waiting, !!row);
       swap.textContent = ui.swap;
-      swap.setAttribute("aria-label", `${ui.swap} · ${ui.slot(i)}`);
-      swap.hidden = !coreComplete() || swapped.has(i) || swapped.size >= swapAllowance;
+      swap.setAttribute("aria-label", `${ui.swap} · ${slot}`);
+      swap.hidden = !coreComplete() || coreChoice || swapped.has(i) || swapped.size >= swapAllowance;
     });
-    const extraTitle = extra?.choice ? ui[extra.choice] : extra?.[language];
-    showCard(extraCard, `${ui.extra[term]}${extra ? ` · ${topicLabel(extra)}` : ""}`, extraTitle || ui.extraWaiting, !!extra);
+    extraCard.hidden = !hasExtra;
+    if (hasExtra) {
+      const extraTitle = extra?.choice ? ui[extra.choice] : topicText(extra);
+      showCard(extraCard, `${ui.extra[term]}${extra ? ` · ${topicLabel(extra)}` : ""}`, extraTitle || ui.extraWaiting, !!extra);
+    }
     byId("reward").hidden = !swapAllowance;
     show("reward", swapped.size < swapAllowance ? ui.allowance(swapAllowance - swapped.size) : ui.spent);
-    byId("draw-guide").hidden = coreComplete() && !!extra && !extra.choice;
-    show("draw-guide-text", language === "hu" ? (coreComplete() ? "Itt húzhatsz extra tételt!" : "Itt húzz tételt!") : (coreComplete() ? "Draw an extra topic here!" : "Draw your topic here!"));
-    byId("draw").disabled = coreComplete();
-    show("draw", coreComplete() ? ui.drawn : ui.draw(selected.length));
-    byId("draw-extra").disabled = !coreComplete() || (!!extra && !extra.choice);
-    show("draw-extra", extra?.choice ? ui.chooseExtra : extra ? ui.extraDrawn : ui.extraDraw);
+    byId("draw-guide").hidden = !coreChoice && coreComplete() && (!hasExtra || (!!extra && !extra.choice));
+    show("draw-guide-text", coreChoice ? ui.guideChoice : coreComplete() && hasExtra ? ui.guideExtra : ui.guideCore);
+    byId("draw").disabled = coreComplete() && !coreChoice;
+    show("draw", coreChoice ? ui.chooseCore :
+      coreComplete() ? (rigorosum ? "Alle vier Themen gezogen" : ui.drawn) :
+      rigorosum ? rigorosumSlot(selected.length) + " ziehen" : ui.draw(selected.length));
+    byId("draw-extra").hidden = !hasExtra;
+    byId("draw-extra").disabled = !hasExtra || !coreComplete() || coreChoice || (!!extra && !extra.choice);
+    if (hasExtra) show("draw-extra", extra?.choice ? ui.chooseExtra : extra ? ui.extraDrawn : ui.extraDraw);
     byId("next").hidden = !selected.length;
     show("next", ui.next);
     show("fullscreen-text", document.fullscreenElement ? ui.exit : ui.full);
@@ -400,23 +797,26 @@
   }
 
   function drawCore() {
-    if (!journalCanDraw() || coreComplete()) return;
+    if (!journalCanDraw()) return;
+    if (coreChoiceIndex() >= 0) { openChoice(); return; }
+    if (coreComplete()) return;
     const index = selected.length;
-    const pool = bank().core;
+    const pool = corePool(term,activeRigorosum(),index);
     const row = choose(pool.filter(candidate => !seen.has(candidate)));
     seen.add(row);
     if (row.swap) grant(row);
-    const topic = row.swap ? choose(pool.filter(candidate => !candidate.swap && !seen.has(candidate))) : row;
+    const topic = row.swap ? choose(pool.filter(candidate => !candidate.swap && !candidate.choice && !seen.has(candidate))) : row;
     seen.add(topic);
     selected.push(topic);
     journalRecord("core", {slot:index+1, drawn:row, topic});
     render();
     animate(cards[index]);
-    cards[index].focus({ preventScroll: true });
+    if (topic.choice) openChoice();
+    else cards[index].focus({ preventScroll: true });
   }
 
   function drawExtra() {
-    if (!journalCanDraw() || !coreComplete()) return;
+    if (!bank().extra.length || !journalCanDraw() || !coreComplete() || coreChoiceIndex() >= 0) return;
     if (extra?.choice) { openChoice(); return; }
     if (extra) return;
     const row = choose(bank().extra);
@@ -434,10 +834,15 @@
   }
 
   function swapTopic(index) {
-    if (!journalCanDraw() || !coreComplete() || swapped.has(index) || swapped.size >= swapAllowance) return;
-    const pool = bank().core.filter(row => !row.swap && !seen.has(row));
+    if (!journalCanDraw() || !coreComplete() || !selected[index] || coreChoiceIndex() >= 0 || swapped.has(index) || swapped.size >= swapAllowance) return;
+    const rigorosum = activeRigorosum();
+    const pool = corePool(term,rigorosum,index).filter(row => !row.swap && !row.choice && !seen.has(row));
     if (!pool.length) return;
-    if (!window.confirm(language === "hu" ? `Biztosan visszaadja a(z) ${index + 1}. tételt? Új törzsanyag tételt húz, a csere nem vonható vissza.` : `Return topic ${index + 1} and draw a new core topic? This swap cannot be undone.`)) return;
+    if (!window.confirm(jt(
+      `Biztosan visszaadja a(z) ${index + 1}. tételt? Új törzsanyag tételt húz, a csere nem vonható vissza.`,
+      `Return topic ${index + 1} and draw a new core topic? This swap cannot be undone.`,
+      `${rigorosum ? rigorosumSlot(index) : `Thema ${index + 1}`} zurückgeben und ein neues Thema ziehen? Der Tausch kann nicht rückgängig gemacht werden.`
+    ))) return;
     const replacement = choose(pool);
     seen.add(replacement);
     swapped.add(index);
@@ -449,16 +854,24 @@
     cards[index].focus({ preventScroll: true });
   }
 
+  function choiceOptions(index) {
+    const pool = index >= 0 ? corePool(term,activeRigorosum(),index) : bank().extra;
+    return pool.filter(row => !row.choice && !row.swap && (index < 0 || !seen.has(row)));
+  }
+
   function openChoice() {
     const ui = t();
-    show("choice-title", ui[extra.choice]);
-    show("choice-label", ui.choose);
+    const index = coreChoiceIndex();
+    const drawn = index >= 0 ? selected[index] : extra;
+    if (!drawn?.choice) return;
+    show("choice-title", ui[drawn.choice]);
+    show("choice-label", index >= 0 && activeRigorosum() ? rigorosumSlot(index) : ui.choose);
     show("choice-close", ui.close);
     show("choice-submit", ui.project);
     choiceSelect.replaceChildren(new Option(ui.placeholder, "", true, true));
     choiceSelect.firstChild.disabled = true;
-    for (const row of bank().extra.filter(row => !row.choice && !row.swap)) {
-      choiceSelect.add(new Option(`${topicLabel(row)} · ${row[language]}`, row.id));
+    for (const row of choiceOptions(index)) {
+      choiceSelect.add(new Option(`${topicLabel(row)} · ${topicText(row)}`, row.id));
     }
     dialog.showModal();
   }
@@ -480,29 +893,46 @@
   byId("choice-close").addEventListener("click", () => dialog.close());
   byId("choice-form").addEventListener("submit", event => {
     event.preventDefault();
-    const row = bank().extra.find(row => row.id === Number(choiceSelect.value));
-    if (!row || row.swap || row.choice || !journalCanDraw()) return;
-    const previous = extra;
-    extra = row;
-    journalRecord("choice", {previous, topic:row});
+    const index = coreChoiceIndex();
+    const previous = index >= 0 ? selected[index] : extra;
+    const row = choiceOptions(index).find(row => row.id === Number(choiceSelect.value));
+    if (!previous?.choice || !row || !journalCanDraw()) return;
+    const card = index >= 0 ? cards[index] : extraCard;
+    if (index >= 0) {
+      selected[index] = row;
+      seen.add(row);
+    } else extra = row;
+    journalRecord("choice", {slot:index >= 0 ? index + 1 : undefined, previous, topic:row});
     dialog.close();
     render();
-    animate(extraCard);
-    extraCard.focus({ preventScroll: true });
+    animate(card);
+    card.focus({ preventScroll: true });
   });
   document.querySelectorAll("[data-lang]").forEach(button => button.addEventListener("click", () => {
-    language = button.dataset.lang;
+    const nextLanguage = button.dataset.lang;
+    if (nextLanguage === language) return;
+    if ((nextLanguage === "de") !== isGermanCourse(term)) {
+      if (!journalCheck()) return;
+      if (selected.length) { alert(courseChangeNotice()); return; }
+      term = nextLanguage === "de" ? `DE-${term}` : term === "DE-II" ? "II" : "I";
+    }
+    language = nextLanguage;
     if (journalActive && journalDay.records[journalActive] && journalCheck(false)) journalRecord("language", {});
     byId("message").hidden = true;
     render();
   }));
   document.querySelectorAll("[data-term]").forEach(button => button.addEventListener("click", () => {
-    if (term === button.dataset.term) return;
+    if (term === button.dataset.term || button.hidden) return;
     if (!journalCheck()) return;
-    if (selected.length) { alert(jt("A már megkezdett húzás tárgya nem módosítható. Lépj a következő vizsgázóra.", "The course cannot be changed after a draw. Move to the next examinee.")); return; }
+    if (selected.length) { alert(courseChangeNotice()); return; }
     term = button.dataset.term;
     reset();
   }));
+  function courseChangeNotice() {
+    return jt("A már megkezdett húzás tárgya nem módosítható. Lépj a következő vizsgázóra.",
+      "The course cannot be changed after a draw. Move to the next examinee.",
+      "Nach der ersten Ziehung kann das Prüfungsfach nicht mehr geändert werden. Wechseln Sie zur nächsten geprüften Person.");
+  }
   byId("fullscreen").addEventListener("click", async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -517,9 +947,11 @@
 
   // Daily exam journal: browser-local, numbered, independent of random topic pools.
   const JOURNAL_KEY = "squirrelwheel.examJournal.v1";
+  const examRooms = ["Kis gyakorló", "Könyvtár", "Nagy gyakorló", "Szeminárium"];
   const journalDate = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
   const journalToday = journalDate();
-  const jt = (hu,en) => language === "hu" ? hu : en;
+  const jt = (hu, en, de) => language === "de" ? de : language === "en" ? en : hu;
+  const journalLocale = () => jt("hu-HU", "en-GB", "de-DE");
   const journalSlots = Array.from({length:25}, (_,i)=>i+1);
   let journalStore = {version:1,days:{}}, journalRaw = null, journalError = "";
   try {
@@ -538,19 +970,38 @@
   journalDay.examinerDrafts ||= {};
   const validPair = p => Array.isArray(p) && p.length===2 && p[0]!==p[1] && p.every(x=>EXAMINERS.includes(x));
   function examinerPair(){return journalDay.records[journalActive]?.examiners || (journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []));}
-  function renderExaminers(){const pair=examinerPair(); for(const [i,id] of ["examiner-one","examiner-two"].entries()){const el=byId(id);el.replaceChildren(new Option("Válassz oktatót",""),...EXAMINERS.map(n=>new Option(n,n)));el.value=pair[i]||"";for(const opt of el.options)if(opt.value && opt.value===pair[1-i])opt.disabled=true;el.disabled=!!journalError||journalActive===null||!!journalDay.records[journalActive];}const cb=byId("examiner-all");cb.checked=journalDay.examinerAll;cb.disabled=!!journalError||journalActive===null||(!journalDay.examinerAll&&!validPair(pair));show("examiner-all-label",jt("Alkalmazás az aznapi összes vizsgázóra","Apply to all examinees today"));}
+  function renderExaminers() {
+    const pair = examinerPair();
+    for (const [i,id] of ["examiner-one","examiner-two"].entries()) {
+      const el = byId(id);
+      el.replaceChildren(new Option(jt("Válassz oktatót","Select an examiner","Prüfende Person auswählen"),""), ...EXAMINERS.map(n=>new Option(n,n)));
+      el.value = pair[i] || "";
+      for (const opt of el.options) if (opt.value && opt.value === pair[1-i]) opt.disabled = true;
+      el.disabled = !!journalError || journalActive === null || !!journalDay.records[journalActive];
+      show(id + "-label", jt(`${i+1}. vizsgáztató`, `Examiner ${i+1}`, `Prüfende Person ${i+1}`));
+    }
+    const cb = byId("examiner-all");
+    cb.checked = journalDay.examinerAll;
+    cb.disabled = !!journalError || journalActive === null || (!journalDay.examinerAll && !validPair(pair));
+    show("examiner-all-label",jt("Alkalmazás az aznapi összes vizsgázóra","Apply to all examinees today","Für alle heute geprüften Personen übernehmen"));
+    show("examiner-close",jt("Kész","Done","Fertig"));
+  }
   function saveExaminers(){if(!journalCheck()||journalDay.records[journalActive])return; const pair=[byId("examiner-one").value,byId("examiner-two").value];journalDay.examinerDrafts[journalActive]=pair;if(journalDay.examinerAll)journalDay.examiners=pair;journalPersist();render();}
   const journalFree = () => journalSlots.find(n=>!journalDay.records[n]) ?? null;
   let journalActive = journalDay.active;
   if (!journalSlots.includes(journalActive)) journalActive = journalFree();
   let journalViewDate = journalToday, journalViewNumber = journalActive || 1;
   const journalDialog = byId("journal-dialog");
-  const journalStatusText = status => ({preparing:jt("Kidolgoz","Preparing"),oral:jt("Felel","Examining"),done:jt("Végzett","Finished"),empty:jt("Üres","Empty")}[status] || status);
-  const journalTitle = (row,lang=language) => row ? "#" + String(row.id).padStart(2,"0") + " · " + (row[lang] || row.hu || "") : "—";
+  const journalStatusText = status => ({
+    preparing:jt("Kidolgoz","Preparing","In Vorbereitung"), oral:jt("Felel","Examining","In Prüfung"),
+    done:jt("Végzett","Finished","Abgeschlossen"), empty:jt("Üres","Empty","Frei")
+  }[status] || status);
+  const journalTitle = (row, lang=language) => row ? topicLabel(row) + " · " + topicText(row,lang) : "—";
+  const twoExaminers = () => jt("Két különböző oktatót válassz!","Choose two different examiners!","Wählen Sie zwei verschiedene prüfende Personen aus.");
   function journalWarning() {
-    const msg = journalError === "date" ? jt("Új vizsganap kezdődött. Frissítsd az oldalt.","A new exam day has started. Reload this page.") :
-      journalError === "changed" ? jt("A napló másik ablakban változott. Frissítsd az oldalt; csak egy tételhúzó ablakot használj.","The journal changed in another tab. Reload and use only one draw window.") :
-      journalError ? jt("A vizsganapló mentése nem működik. A további húzás leállt. Exportáld a látható adatokat, és ellenőrizd a böngésző tárhelyét.","Journal storage is unavailable. Drawing is paused. Export visible data and check browser storage.") : "";
+    const msg = journalError === "date" ? jt("Új vizsganap kezdődött. Frissítsd az oldalt.","A new exam day has started. Reload this page.","Ein neuer Prüfungstag hat begonnen. Laden Sie die Seite neu.") :
+      journalError === "changed" ? jt("A napló másik ablakban változott. Frissítsd az oldalt; csak egy tételhúzó ablakot használj.","The journal changed in another tab. Reload and use only one draw window.","Das Prüfungsprotokoll wurde in einem anderen Tab geändert. Laden Sie die Seite neu und verwenden Sie nur einen Tab.") :
+      journalError ? jt("A vizsganapló mentése nem működik. A további húzás leállt. Exportáld a látható adatokat, és ellenőrizd a böngésző tárhelyét.","Journal storage is unavailable. Drawing is paused. Export visible data and check browser storage.","Das Prüfungsprotokoll kann nicht gespeichert werden. Die Themenziehung ist pausiert. Exportieren Sie die sichtbaren Daten und prüfen Sie den Browserspeicher.") : "";
     show("journal-warning",msg);
     byId("journal-warning").hidden = !msg;
     if (journalError) {
@@ -583,15 +1034,22 @@
     return journalCheck() && validPair(examinerPair()) && journalActive !== null && (!journalDay.records[journalActive] || journalDay.records[journalActive].status==="preparing");
   }
   function journalRecord(action, details) {
-    const rec = journalDay.records[journalActive] ||= {number:journalActive,created:new Date().toISOString(),status:"preparing",history:[]};
+    const rec = journalDay.records[journalActive] ||= {
+      number:journalActive, created:new Date().toISOString(), status:"preparing", history:[],
+      room:journalDay.room || "",
+      id:Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,"0")).join(""),
+      rigorosum:term === "DE-II"
+    };
     if(!validPair(rec.examiners))rec.examiners=[...(journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []))];
-    Object.assign(rec,{term,language,selected:[...selected],extra,swapAllowance,swapped:[...swapped],seen:[...seen].map(x=>x.id),updated:new Date().toISOString()});
+    const storedSeen = rec.rigorosum ? ["DE-I","DE-II"].flatMap(pool=>
+      banks[pool].core.filter(row=>seen.has(row)).map(row=>[pool,row.id])) : [...seen].map(row=>row.id);
+    Object.assign(rec,{term,language,selected:[...selected],extra,swapAllowance,swapped:[...swapped],seen:storedSeen,updated:new Date().toISOString()});
     if (action !== "language") rec.history.push({action,...details,at:rec.updated});
     journalPersist();
   }
   function journalNext() {
     if (!journalCheck() || !selected.length) return;
-    if ((!coreComplete() || extra?.choice) && !confirm(jt("A húzás még nem teljes. Megőrzöd így a naplóban, és továbblépsz?","The draw is incomplete. Keep it in the journal and move on?"))) return;
+    if ((!coreComplete() || coreChoiceIndex() >= 0 || extra?.choice) && !confirm(jt("A húzás még nem teljes. Megőrzöd így a naplóban, és továbblépsz?","The draw is incomplete. Keep it in the journal and move on?","Die Ziehung ist noch nicht abgeschlossen. Trotzdem im Prüfungsprotokoll speichern und fortfahren?"))) return;
     journalActive=journalFree();
     if (!journalPersist()) return;
     reset();
@@ -601,38 +1059,60 @@
     const rec=journalDay.records[journalActive];
     if (!rec) return;
     if (!banks[rec.term] || !Array.isArray(rec.selected) || !Array.isArray(rec.seen) || !Array.isArray(rec.swapped)) { journalError="storage"; return; }
-    term=rec.term; language=copy[rec.language]?rec.language:"hu";
+    term=rec.term; language=isGermanCourse(term)?"de":rec.language==="en"?"en":"hu";
     const canonical=(row,pool)=>pool.find(x=>x.id===row.id)||row;
-    selected=rec.selected.map(x=>canonical(x,bank().core));
+    const rigorosum=isRigorosum(rec.term,rec);
+    selected=rec.selected.map((row,index)=>canonical(row,corePool(term,rigorosum,index)));
     extra=rec.extra?canonical(rec.extra,bank().extra):null;
     swapAllowance=rec.swapAllowance;
     swapped=new Set(rec.swapped);
-    seen=new Set(rec.seen.map(id=>bank().core.find(x=>x.id===id)).filter(Boolean));
+    seen=new Set(rec.seen.map(entry=>{
+      if (!rigorosum) return bank().core.find(row=>row.id===entry);
+      if (!Array.isArray(entry) || !["DE-I","DE-II"].includes(entry[0])) return null;
+      return banks[entry[0]].core.find(row=>row.id===entry[1]);
+    }).filter(Boolean));
   }
   function journalRender() {
     renderExaminers();
+    const settings = jt("Beállítások","Settings","Einstellungen");
+    show("settings-title", settings);
+    show("settings-date",jt("Mai vizsganap: ","Exam date: ","Heutiger Prüfungstag: ")+journalToday);
+    show("settings-close",jt("Kész","Done","Fertig"));
+    show("exam-room-label",jt("Vizsgaterem","Exam room","Prüfungsraum"));
+    const room = byId("exam-room");
+    room.replaceChildren(new Option(jt("Terem kiválasztása","Select a room","Raum auswählen"),""), ...examRooms.map(name=>new Option(name,name)));
+    room.value = journalDay.room || "";
+    room.disabled = !!journalError || !!selected.length;
+    const activeRecord=journalDay.records[journalActive];
+    const activeRoom=activeRecord ? activeRecord.room : journalDay.room;
+    show("active-exam-room",activeRoom||"");
+    byId("active-exam-room").hidden=!activeRoom;
+    byId("settings-open").title = settings;
+    byId("settings-open").setAttribute("aria-label",settings);
+    const examiners = jt("Vizsgáztatók","Examiners","Prüfende");
+    show("examiner-title", examiners);
     const pairReady=validPair(examinerPair());
-    const examinerButton=byId("examiner-open");examinerButton.textContent=pairReady?"♙":"♙ "+jt("Vizsgáztatók kiválasztása","Select examiners");
+    const examinerButton=byId("examiner-open");examinerButton.textContent=pairReady?"♙":"♙ "+jt("Vizsgáztatók kiválasztása","Select examiners","Prüfende auswählen");
+    examinerButton.title=examiners; examinerButton.setAttribute("aria-label",examiners);
     examinerButton.disabled=journalActive===null||!!journalError;
-    const finish=byId("finish-current");finish.hidden=!journalDay.records[journalActive]||journalDay.records[journalActive].status==="done";finish.disabled=!!journalError;finish.textContent=jt("Vizsga lezárása","Finish exam");
+    const finish=byId("finish-current");finish.hidden=!activeRecord||activeRecord.status==="done";finish.disabled=!!journalError||!canFinishDraw(activeRecord);finish.textContent=jt("Vizsga lezárása","Finish exam","Prüfung abschließen");
     const count=Object.keys(journalDay.records).length;
-    show("journal-number-label",jt("Vizsgázó","Examinee"));
-    show("journal-open",jt("📋 Vizsganapló","📋 Exam journal"));
-    show("journal-count",count+" / 25 "+jt("naplózva","recorded"));
+    show("journal-number-label",jt("Vizsgázó","Examinee","Prüfling"));
+    show("journal-open",jt("📋 Vizsganapló","📋 Exam journal","📋 Prüfungsprotokoll"));
+    show("journal-count",count+" / 25 "+jt("naplózva","recorded","erfasst"));
     const select=byId("journal-number");
     select.replaceChildren();
     for (const n of journalSlots) {
       const rec=journalDay.records[n];
       if (!rec || n===journalActive) select.add(new Option(String(n)+".",String(n)));
     }
-    if (journalActive===null) select.add(new Option(jt("Megtelt","Full"),"",true,true));
+    if (journalActive===null) select.add(new Option(jt("Megtelt","Full","Voll"),"",true,true));
     else select.value=String(journalActive);
     select.disabled=!!journalError || !!selected.length || journalActive===null;
     const nameInput=byId("journal-name");
-    show("journal-name-label",jt("Hallgató neve (opcionális)","Student name (optional)"));
+    show("journal-name-label",jt("Hallgató neve (opcionális)","Student name (optional)","Name des Prüflings (optional)"));
     if(document.activeElement!==nameInput) nameInput.value=journalDay.names[journalActive]||"";
     nameInput.disabled=!!journalError||journalActive===null;
-    const activeRecord=journalDay.records[journalActive];
     if (journalActive===null || (activeRecord && activeRecord.status!=="preparing")) {
       byId("draw").disabled=true; byId("draw-extra").disabled=true;
       document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);
@@ -643,24 +1123,31 @@
     journalWarning();
   }
   function journalDetail(rec) {
-    if (!rec) return jt("Ehhez a sorszámhoz még nincs húzás.","No draw has been recorded for this number.");
-    const time = new Date(rec.created).toLocaleTimeString(language==="hu"?"hu-HU":"en-GB",{hour:"2-digit",minute:"2-digit"});
-    const lines=[jt("Vizsgázó","Examinee")+" "+rec.number+" · "+rec.term+". · "+rec.language.toUpperCase()+" · "+time+" · "+journalStatusText(rec.status)];
-    for(let i=0;i<2;i++) lines.push(jt("Kötelező","Required")+" "+(i+1)+": "+journalTitle(rec.selected[i]));
-    lines.push(jt("Extra","Extra")+": "+journalTitle(rec.extra));
-    for (const ev of rec.history) {
-      if(ev.action==="swap") lines.push(jt("Csere","Swap")+" "+ev.slot+": "+journalTitle(ev.previous)+" → "+journalTitle(ev.topic));
-      if(ev.action==="choice") lines.push(jt("Extra választása","Extra choice")+": "+journalTitle(ev.previous)+" → "+journalTitle(ev.topic));
-      if((ev.action==="core"||ev.action==="extra") && ev.drawn.swap) lines.push(jt("Kihúzott cserekártya","Drawn swap card")+": "+journalTitle(ev.drawn)+" → "+journalTitle(ev.topic));
+    if (!rec) return jt("Ehhez a sorszámhoz még nincs húzás.","No draw has been recorded for this number.","Für diese Nummer wurde noch kein Thema gezogen.");
+    const time = new Date(rec.created).toLocaleTimeString(journalLocale(),{hour:"2-digit",minute:"2-digit"});
+    const rigorosum = isRigorosum(rec.term,rec);
+    const course = isGermanCourse(rec.term) ? germanCourses[rec.term] + (rigorosum ? " · Rigorosum" : "") : rec.term + ".";
+    const lines=[jt("Vizsgázó","Examinee","Prüfling")+" "+rec.number+" · "+course+" · "+rec.language.toUpperCase()+" · "+time+" · "+journalStatusText(rec.status)];
+    if (rec.room) lines.push(jt("Vizsgaterem","Exam room","Prüfungsraum") + " · " + rec.room);
+    for(let i=0;i<requiredTopics(rigorosum);i++) {
+      const slot = rigorosum ? rigorosumSlot(i) : jt("Kötelező","Required","Pflichtthema") + " " + (i+1);
+      lines.push(slot + ": " + journalTitle(rec.selected[i]));
     }
-    if (rec.selected.length<2 || rec.extra?.choice) lines.push(jt("Figyelem: nem teljes húzás.","Note: incomplete draw."));
+    if (!isGermanCourse(rec.term)) lines.push(jt("Extra","Extra","Zusatzthema")+": "+journalTitle(rec.extra));
+    for (const ev of rec.history) {
+      if(ev.action==="swap") lines.push(jt("Csere","Swap","Tausch")+" "+ev.slot+": "+journalTitle(ev.previous)+" → "+journalTitle(ev.topic));
+      if(ev.action==="choice") lines.push((ev.slot ? jt("Tétel kiválasztása","Topic choice","Themenauswahl") : jt("Extra választása","Extra choice","Auswahl eines Zusatzthemas"))+": "+journalTitle(ev.previous)+" → "+journalTitle(ev.topic));
+      if((ev.action==="core"||ev.action==="extra") && ev.drawn?.swap) lines.push(jt("Kihúzott cserekártya","Drawn swap card","Gezogene Tauschkarte")+": "+journalTitle(ev.drawn)+" → "+journalTitle(ev.topic));
+    }
+    if (rec.selected.length<requiredTopics(rigorosum) || rec.selected.some(row=>row.choice) || rec.extra?.choice) lines.push(jt("Figyelem: nem teljes húzás.","Note: incomplete draw.","Hinweis: Die Ziehung ist noch nicht abgeschlossen."));
     return lines.join("\n");
   }
   function journalRenderDialog() {
-    show("journal-title",jt("Vizsganapló","Exam journal"));
-    show("journal-date-label",jt("Vizsganap","Exam date"));
-    show("journal-close",jt("Bezárás","Close"));
-    show("journal-note",jt("Helyi napló ezen a böngészőprofilon. A böngészőadatok törlése elveszítheti a naplót. A CSV fájl Excelben megnyitható. Korábbi vizsganapok csak olvashatók.","Local journal in this browser profile. Clearing browser data can remove it. CSV opens in Excel. Previous exam days are read-only."));
+    show("journal-title",jt("Vizsganapló","Exam journal","Prüfungsprotokoll"));
+    show("journal-date-label",jt("Vizsganap","Exam date","Prüfungstag"));
+    show("journal-close",t().close);
+    show("journal-merge-open",jt("Naplók egyesítése","Merge journals","Protokolle zusammenführen"));
+    show("journal-note",jt("Helyi napló ezen a böngészőprofilon. A böngészőadatok törlése elveszítheti a naplót. A CSV fájl Excelben megnyitható. Korábbi vizsganapok csak olvashatók.","Local journal in this browser profile. Clearing browser data can remove it. CSV opens in Excel. Previous exam days are read-only.","Das Protokoll wird in diesem Browserprofil gespeichert. Beim Löschen der Browserdaten kann es verloren gehen. Die CSV-Datei lässt sich in Excel öffnen. Frühere Prüfungstage sind schreibgeschützt."));
     const dates=byId("journal-date");
     dates.replaceChildren(...Object.keys(journalStore.days).sort().reverse().map(d=>new Option(d,d)));
     dates.value=journalViewDate;
@@ -676,41 +1163,315 @@
     }
     const rec=day.records[journalViewNumber];
     show("journal-detail",journalDetail(rec));
-    show("journal-edit-name-label",jt("Hallgató neve","Student name"));
+    show("journal-edit-name-label",jt("Hallgató neve","Student name","Name des Prüflings"));
     const edit=byId("journal-edit-name");edit.value=day.names?.[journalViewNumber]||"";edit.disabled=journalViewDate!==journalToday||!!journalError;
     const status=byId("journal-status");status.replaceChildren();
     const editable=!!rec && journalViewDate===journalToday && !journalError;
     byId("journal-grade").hidden=!editable||rec.status!=="done";byId("journal-examiners").hidden=!editable;
-    byId("journal-grade").textContent=rec?.grade?"Jegy módosítása (rejtett)":"Jegy rögzítése (rejtett)";
+    byId("journal-grade").textContent=rec?.grade?jt("Jegy módosítása (rejtett)","Change grade (hidden)","Note ändern (verdeckt)"):jt("Jegy rögzítése (rejtett)","Record grade (hidden)","Note eintragen (verdeckt)");
+    show("journal-examiners",jt("Vizsgáztatók módosítása","Change examiners","Prüfende ändern"));
     if(rec && journalViewDate===journalToday && !journalError){
       for(const key of ["preparing","oral","done"]){
-        const btn=document.createElement("button");btn.type="button";btn.textContent=journalStatusText(key);btn.disabled=rec.status===key;
-        btn.addEventListener("click",()=>{if(!journalCheck()) return;if(key==="done"){if(!validPair(rec.examiners)){alert("Két különböző vizsgáztató szükséges.");return;}openFinish(journalViewNumber);return;}rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
+        const btn=document.createElement("button");btn.type="button";btn.textContent=journalStatusText(key);btn.disabled=rec.status===key||(key==="done"&&!canFinishDraw(rec));
+        btn.addEventListener("click",()=>{if(!journalCheck()) return;if(key==="done"){if(!validPair(rec.examiners)){alert(twoExaminers());return;}openFinish(journalViewNumber);return;}rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
         status.append(btn);
       }
     }
-    byId("journal-export").disabled=!Object.keys(day.records).length&&!Object.values(day.names||{}).some(Boolean);
+    journalUpdateExport(day);
   }
+
+  function journalUpdateExport(day) {
+    const empty = !Object.keys(day.records).length && !Object.values(day.names || {}).some(Boolean);
+    byId("journal-export").disabled = empty;
+    byId("journal-export-status").hidden = !empty;
+    show("journal-export-status", empty ? jt(
+      "A kiválasztott napon még nincs exportálható bejegyzés.",
+      "There are no entries to export for the selected date.",
+      "Für den ausgewählten Tag gibt es noch keine Einträge zum Exportieren."
+    ) : "");
+  }
+
+  function journalExportFileName(day, date) {
+    const recordedPairs = Object.values(day.records).map(record => record.examiners).filter(validPair);
+    const pairs = recordedPairs.length ? recordedPairs :
+      [day.examiners, ...Object.values(day.examinerDrafts || {})].filter(validPair);
+    const first = pairs[0];
+    const parts = ["squirrel", "vizsganapló"];
+    if (pairs.some(pair => pair.some(name => !first.includes(name)))) {
+      parts.push("több-páros");
+    } else if (first) {
+      parts.push(...first.map(name => name.trim().split(/\s+/)[0]));
+    }
+    return parts.concat(date).join("-") + ".csv";
+  }
+
+  const journalHeaders = {
+    de:["Prüfungstag","Nummer","Name des Prüflings","Semester","Prüfungssprache","Zeitpunkt der Ziehung","Status","Pflichtthema 1 (Ungarisch)","Pflichtthema 1 (Englisch)","Pflichtthema 2 (Ungarisch)","Pflichtthema 2 (Englisch)","Zusatzthema (Ungarisch)","Zusatzthema (Englisch)","Ziehung und Tauschverlauf","Note","Prüfende Person 1","Prüfende Person 2","Prüfungsfach","Pflichtthema 1 (Deutsch)","Pflichtthema 2 (Deutsch)","Prüfungsraum","Prüfungs-ID","Aktualisiert (UTC)","Rigorosum, Semester II – Thema 1","Rigorosum, Semester II – Thema 2"],
+    hu:["Vizsganap","Vizsgázó sorszáma","Hallgató neve","Félév","Vizsga nyelve","Húzás időpontja","Állapot","1. kötelező tétel (magyar)","1. kötelező tétel (angol)","2. kötelező tétel (magyar)","2. kötelező tétel (angol)","Extra tétel (magyar)","Extra tétel (angol)","Húzás és cserék előzményei","Érdemjegy","1. vizsgáztató","2. vizsgáztató","Tárgy","1. kötelező tétel (német)","2. kötelező tétel (német)","Vizsgaterem","Vizsgaazonosító","Frissítve (UTC)","Német szigorlat, II. félév – 1. tétel","Német szigorlat, II. félév – 2. tétel"]
+  };
+  const J_ROOM = 20;
+  const J_ID = 21;
+  const J_UPDATED = 22;
+  const exportHeaders = () => language === "de" ? journalHeaders.de : journalHeaders.hu;
+
   function journalExport() {
     const day=journalStore.days[journalViewDate];
-    const rows=[["Vizsganap","Vizsgázó sorszáma","Hallgató neve","Félév","Vizsga nyelve","Húzás időpontja","Állapot","1. kötelező tétel (magyar)","1. kötelező tétel (angol)","2. kötelező tétel (magyar)","2. kötelező tétel (angol)","Extra tétel (magyar)","Extra tétel (angol)","Húzás és cserék előzményei","Érdemjegy","1. vizsgáztató","2. vizsgáztató"]];
-    const dateTime=x=>x?new Date(x).toLocaleString("hu-HU"):"";
-    const states={preparing:"Kidolgoz",oral:"Felel",done:"Végzett"};
-    const actions={core:"Kötelező tétel húzása",extra:"Extra tétel húzása",swap:"Csere",choice:"Extra tétel kiválasztása"};
+    const de = language === "de";
+    const rows=[exportHeaders()];
+    const dateTime=x=>x?new Date(x).toLocaleString(de?"de-DE":"hu-HU"):"";
+    const states=de?{preparing:"In Vorbereitung",oral:"In Prüfung",done:"Abgeschlossen"}:{preparing:"Kidolgoz",oral:"Felel",done:"Végzett"};
+    const actions=de?{core:"Pflichtthema gezogen",extra:"Zusatzthema gezogen",swap:"Tausch",choice:"Thema ausgewählt"}:
+      {core:"Kötelező tétel húzása",extra:"Extra tétel húzása",swap:"Csere",choice:"Tétel kiválasztása"};
+    const languages=de?{hu:"Ungarisch",en:"Englisch",de:"Deutsch"}:{hu:"Magyar",en:"Angol",de:"Német"};
+    const column=(row,lang)=>row?.[lang]?journalTitle(row,lang):row?"":"—";
     for(const n of journalSlots){
       const rec=day.records[n],name=day.names?.[n]||"";if(!rec&&!name)continue;
-      const hist=(rec?.history||[]).map(e=>[dateTime(e.at),actions[e.action]||e.action,e.slot||"",e.drawn?journalTitle(e.drawn,"hu"):"",e.previous?journalTitle(e.previous,"hu"):"",e.topic?journalTitle(e.topic,"hu"):""].join(" ")).join(" | ");
-      rows.push([journalViewDate.replace(/-/g,".")+".",n,name,rec?.term||"",rec?.language==="hu"?"Magyar":rec?.language==="en"?"Angol":"",dateTime(rec?.created),states[rec?.status]||"Még nem húzott",...[rec?.selected[0],rec?.selected[1],rec?.extra].flatMap(x=>[journalTitle(x,"hu"),journalTitle(x,"en")]),hist,rec?.grade??"",rec?.examiners?.[0]||"",rec?.examiners?.[1]||""]);
+      const rigorosum = !!rec && isRigorosum(rec.term,rec);
+      const historyLanguage=rec?.language==="de"?"de":"hu";
+      const hist=(rec?.history||[]).map(e=>[
+        dateTime(e.at),actions[e.action]||e.action,e.slot||"",
+        ...[e.drawn,e.previous,e.topic].map(row=>row?journalTitle(row,historyLanguage):"")
+      ].join(" ")).join(" | ");
+      const semester=rec?.term==="DE-GG"?"":(rec?.term||"").replace(/^DE-/,"");
+      rows.push([
+        journalViewDate.replace(/-/g,".")+".",n,name,semester,languages[rec?.language]||"",dateTime(rec?.created),
+        states[rec?.status]||(de?"Noch keine Ziehung":"Még nem húzott"),
+        ...[rec?.selected[0],rec?.selected[1],rec?.extra].flatMap(row=>[column(row,"hu"),column(row,"en")]),
+        hist,rec?.grade??"",rec?.examiners?.[0]||"",rec?.examiners?.[1]||"",
+        rec ? courseTitle(rec.term,rec.language) + (rigorosum ? " · Rigorosum" : "") : "",
+        column(rec?.selected[0],"de"),column(rec?.selected[1],"de"),
+        rec ? rec.room || "" : day.room || "",rec?.id||"",rec?.updated||"",
+        rigorosum ? column(rec.selected[2],"de") : "",rigorosum ? column(rec.selected[3],"de") : ""
+      ]);
     }
+    if (rows.length === 1) return;
+    const fileName = journalExportFileName(day, journalViewDate);
+    downloadJournalCsv(rows, fileName, journalDialog);
+    byId("journal-export-status").hidden = false;
+    show("journal-export-status", jt(
+      `A CSV elkészült. A böngésző letöltései között keresd a(z) ${fileName} fájlt.`,
+      `The CSV is ready. Look for ${fileName} in your browser’s downloads.`,
+      `Die CSV-Datei wurde erstellt. Sie finden ${fileName} in den Downloads Ihres Browsers.`
+    ));
+  }
+
+  function downloadJournalCsv(rows, fileName, parent) {
     const quote=x=>{let v=String(x??"");if(/^[\s]*[=+@-]/.test(v)||/^[\t\r\n]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
     const blob=new Blob(["\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
-    const url=URL.createObjectURL(blob), a=document.createElement("a");
-    a.href=url;a.download="Mokuskerek_"+journalViewDate+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.hidden = true;
+    parent.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   }
+
+  function readJournalCsv(text) {
+    const input = text.replace(/^\uFEFF/, "");
+    const records = [];
+    let row = [], field = "", quoted = false, closedQuote = false;
+    function finishField() {
+      row.push(field);
+      field = "";
+      closedQuote = false;
+    }
+    function finishRow() {
+      finishField();
+      if (row.some(value => value.trim())) records.push(row);
+      row = [];
+    }
+    for (let i=0; i<input.length; i++) {
+      const char = input[i];
+      if (quoted) {
+        if (char !== '"') field += char;
+        else if (input[i+1] === '"') { field += '"'; i++; }
+        else { quoted = false; closedQuote = true; }
+      } else if (char === ";") {
+        finishField();
+      } else if (char === "\r" || char === "\n") {
+        if (char === "\r" && input[i+1] === "\n") i++;
+        finishRow();
+      } else if (char === '"' && !field && !closedQuote) {
+        quoted = true;
+      } else {
+        if (char === '"' || closedQuote) throw new Error("Invalid CSV quoting");
+        field += char;
+      }
+    }
+    if (quoted) throw new Error("Unclosed CSV field");
+    finishRow();
+    const header = records.shift() || [];
+    const knownHeader = [17,20,23,journalHeaders.hu.length].includes(header.length) &&
+      Object.values(journalHeaders).some(columns => header.every((name,i) => name.trim() === columns[i]));
+    if (!knownHeader || records.some(record => record.length !== header.length ||
+      !/^\d{4}\.\d{2}\.\d{2}\.$/.test(record[0]) || !/^[1-9]\d*$/.test(record[1]))) {
+      throw new Error("Unrecognized journal CSV");
+    }
+    return records.map(record => {
+      const normalized = Array.from({length:journalHeaders.hu.length}, (_,i)=>record[i] || "");
+      normalized[J_ROOM] = normalized[J_ROOM].trim();
+      return normalized;
+    });
+  }
+
+  function mergeJournalRows(files) {
+    const exams = new Map();
+    let duplicates = 0, conflicts = 0;
+    const status = {
+      "In Vorbereitung":"Kidolgoz", "In Prüfung":"Felel",
+      "Abgeschlossen":"Végzett", "Noch keine Ziehung":"Még nem húzott"
+    };
+    const languages = {"Ungarisch":"Magyar", "Englisch":"Angol", "Deutsch":"Német"};
+    const comparable = row => JSON.stringify([
+      ...row.slice(0,4), languages[row[4]] || row[4], status[row[6]] || row[6],
+      ...row.slice(7,13), ...row.slice(14,J_UPDATED), ...row.slice(J_UPDATED+1)
+    ]);
+    for (const file of files) {
+      for (const original of file.rows) {
+        const row = [...original];
+        if (!examRooms.includes(row[J_ROOM])) row[J_ROOM] = file.room;
+        const id = row[J_ID] ? "exam:" + row[J_ID] : "legacy:" + JSON.stringify(row);
+        const existing = exams.get(id);
+        if (!existing) { exams.set(id,row); continue; }
+        const earlier = Date.parse(existing[J_UPDATED]);
+        const later = Date.parse(row[J_UPDATED]);
+        if (comparable(existing) === comparable(row) || (Number.isFinite(earlier) && Number.isFinite(later) && earlier !== later)) {
+          duplicates++;
+          if (later > earlier) exams.set(id,row);
+        } else conflicts++;
+      }
+    }
+    const rows = [...exams.values()].sort((a,b) =>
+      a[0].localeCompare(b[0]) || examRooms.indexOf(a[J_ROOM])-examRooms.indexOf(b[J_ROOM]) || Number(a[1])-Number(b[1]));
+    return {rows,duplicates,conflicts};
+  }
+
+  const mergeDialog = byId("journal-merge-dialog");
+  const mergeInput = byId("journal-merge-input");
+  let mergeFiles = [], mergeReadVersion = 0, mergeResult = null;
+
+  function showMergeStatus() {
+    mergeResult = null;
+    byId("journal-merge-save").disabled = true;
+    const report = text => show("journal-merge-status",text);
+    if (!mergeFiles.length) { report(""); return; }
+    if (mergeFiles.some(file=>file.error)) {
+      report(jt("Válaszd ki újra a fájlokat a hibás fájlok kihagyásával.",
+        "Select the files again without the files that could not be read.",
+        "Wählen Sie die Dateien ohne die nicht lesbaren Dateien erneut aus."));
+      return;
+    }
+    if (mergeFiles.some(file=>file.needsRoom && !file.room)) {
+      report(jt("Adjatok meg termet a teremnév nélküli fájlokhoz.",
+        "Select a room for each file that has missing room names.",
+        "Wählen Sie für jede Datei ohne Raumangabe einen Raum aus."));
+      return;
+    }
+    mergeResult = mergeJournalRows(mergeFiles);
+    if (mergeResult.conflicts) {
+      report(jt("Egy vizsgaazonosítóhoz eltérő adatok tartoznak. Válaszd ki újra a fájlokat, és az érintett teremből a végleges CSV-t használd.",
+        "An exam ID has conflicting records. Select the files again using the final CSV from the affected room.",
+        "Zu einer Prüfungs-ID liegen widersprüchliche Einträge vor. Wählen Sie die Dateien erneut aus und verwenden Sie die endgültige CSV des betroffenen Raums."));
+      return;
+    }
+    const count = mergeResult.rows.length;
+    const rooms = new Set(mergeResult.rows.map(row=>row[J_ROOM])).size;
+    const duplicates = mergeResult.duplicates;
+    report(jt(`${count} bejegyzés · ${rooms} terem · ${duplicates} ismétlés kihagyva`,
+      `${count} entries · ${rooms} rooms · ${duplicates} duplicates skipped`,
+      `${count} Einträge · ${rooms} Räume · ${duplicates} Duplikate übersprungen`));
+    byId("journal-merge-save").disabled = !count;
+  }
+
+  function showMergeFiles() {
+    const list = byId("journal-merge-files");
+    list.replaceChildren();
+    for (const file of mergeFiles) {
+      const item = document.createElement("li"), name = document.createElement("strong"), detail = document.createElement("span");
+      name.textContent = file.name;
+      if (file.error) {
+        detail.textContent = jt("A fájl nem olvasható Mókuskerék-naplóként.",
+          "This file could not be read as a Squirrel Wheel journal.",
+          "Diese Datei konnte nicht als Eichhörnchenrad-Protokoll gelesen werden.");
+      } else {
+        const rooms = [...new Set(file.rows.map(row=>row[J_ROOM]).filter(room=>examRooms.includes(room)))];
+        detail.textContent = jt(`${file.rows.length} bejegyzés`,`${file.rows.length} entries`,`${file.rows.length} Einträge`) +
+          (rooms.length ? " · " + rooms.join(", ") : "");
+      }
+      item.append(name,detail);
+      if (file.needsRoom) {
+        const select = document.createElement("select");
+        select.replaceChildren(new Option(jt("Terem hozzárendelése","Assign a room","Raum zuweisen"),""), ...examRooms.map(room=>new Option(room,room)));
+        select.setAttribute("aria-label",jt("Vizsgaterem","Exam room","Prüfungsraum") + " · " + file.name);
+        select.value = file.room;
+        select.addEventListener("change",()=>{file.room=select.value;showMergeStatus();});
+        item.append(select);
+      }
+      list.append(item);
+    }
+    showMergeStatus();
+  }
+
+  byId("journal-merge-open").addEventListener("click",()=>{
+    show("journal-merge-title",jt("Vizsganaplók egyesítése","Merge exam journals","Prüfungsprotokolle zusammenführen"));
+    show("journal-merge-label",jt("Jelöld ki egyszerre a termekből kapott Mókuskerék CSV-fájlokat.",
+      "Select the Squirrel Wheel CSV files from the exam rooms together.",
+      "Wählen Sie die Eichhörnchenrad-CSV-Dateien aus den Prüfungsräumen gemeinsam aus."));
+    show("journal-merge-close",t().close);
+    show("journal-merge-save",jt("Összesített CSV letöltése","Download merged CSV","Zusammengeführte CSV herunterladen"));
+    showMergeFiles();
+    mergeDialog.showModal();
+  });
+  mergeInput.addEventListener("change",async()=>{
+    const current = ++mergeReadVersion;
+    const files = Array.from(mergeInput.files || []);
+    mergeFiles = [];
+    showMergeFiles();
+    if (!files.length) return;
+    show("journal-merge-status",jt("A fájlok beolvasása…","Reading the files…","Dateien werden eingelesen…"));
+    const read = await Promise.all(files.map(async file=>{
+      try {
+        const rows = readJournalCsv(await file.text());
+        return {name:file.name,rows,needsRoom:rows.some(row=>!examRooms.includes(row[J_ROOM])),room:""};
+      } catch {
+        return {name:file.name,error:true};
+      }
+    }));
+    if (current !== mergeReadVersion) return;
+    mergeFiles = read;
+    showMergeFiles();
+  });
+  byId("journal-merge-save").addEventListener("click",()=>{
+    if (!mergeResult?.rows.length || mergeResult.conflicts) return;
+    downloadJournalCsv([exportHeaders(), ...mergeResult.rows], "squirrel-vizsganapló-összesített.csv", mergeDialog);
+  });
+  byId("journal-merge-close").addEventListener("click",()=>mergeDialog.close());
+  mergeDialog.addEventListener("close",()=>{
+    mergeReadVersion++;
+    mergeInput.value="";
+    mergeFiles=[];
+    showMergeFiles();
+  });
+
+  byId("exam-room").addEventListener("change",()=>{
+    const room=byId("exam-room").value;
+    if(!journalCheck()||selected.length||(room&&!examRooms.includes(room)))return;
+    journalDay.room=room;
+    if (journalPersist()) render();
+  });
   function journalSaveName(n,value){
     if(!journalSlots.includes(n)||!journalCheck())return false;
     const name=value.trim().slice(0,160);
+    if ((journalDay.names[n] || "") === name) return true;
     if(name)journalDay.names[n]=name;else delete journalDay.names[n];
+    const record = journalDay.records[n];
+    if (record) record.updated = new Date().toISOString();
     return journalPersist();
   }
   byId("journal-name").addEventListener("input",e=>journalSaveName(journalActive,e.target.value));
@@ -719,7 +1480,7 @@
     if(journalSaveName(journalViewNumber,e.target.value)){
       const btn=byId("journal-grid").children[journalViewNumber-1],rec=journalDay.records[journalViewNumber];
       btn.textContent=journalViewNumber+". · "+(journalDay.names[journalViewNumber]?journalDay.names[journalViewNumber]+" · ":"")+journalStatusText(rec?.status||"empty");
-      byId("journal-export").disabled=!Object.keys(journalDay.records).length&&!Object.values(journalDay.names).some(Boolean);
+      journalUpdateExport(journalDay);
       if(journalViewNumber===journalActive)byId("journal-name").value=journalDay.names[journalActive]||"";
     }
   });
@@ -742,17 +1503,37 @@
   window.addEventListener("storage",e=>{if(e.key===JOURNAL_KEY||e.key===null){journalCheck();render();if(journalDialog.open)journalRenderDialog();}});
   byId("examiner-one").addEventListener("change",saveExaminers);byId("examiner-two").addEventListener("change",saveExaminers);
   byId("examiner-all").addEventListener("change",()=>{if(!journalCheck()||journalActive===null)return;const pair=[...examinerPair()];const enabled=byId("examiner-all").checked;if(enabled&&!validPair(pair)){render();return;}journalDay.examinerAll=enabled;if(enabled){journalDay.examiners=pair;journalDay.examinerDrafts={};}else{journalDay.examinerDrafts[journalActive]=pair;journalDay.examiners=[];}journalPersist();render();});
-  byId("journal-grade").addEventListener("click",()=>{if(!journalCheck()||journalViewDate!==journalToday||!journalDay.records[journalViewNumber])return;byId("grade-value").value="";byId("grade-dialog").showModal();});
+  byId("journal-grade").addEventListener("click",()=>{if(journalViewDate===journalToday)openFinish(journalViewNumber);});
   byId("grade-cancel").addEventListener("click",()=>byId("grade-dialog").close());
-  byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!rec||! /^[1-5]$/.test(v))return;if(!validPair(rec.examiners)){alert("Két különböző vizsgáztató szükséges.");return;}rec.grade=Number(v);rec.status="done";rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();render();if(journalDialog.open)journalRenderDialog();});
-  byId("journal-examiners").addEventListener("click",()=>{const rec=journalDay.records[journalViewNumber];if(!journalCheck()||journalViewDate!==journalToday||!rec)return;const choices=EXAMINERS.map((n,i)=>(i+1)+". "+n).join("\n");const a=prompt("1. vizsgáztató sorszáma:\n"+choices);if(a===null)return;const b=prompt("2. vizsgáztató sorszáma:\n"+choices);if(b===null)return;const pair=[EXAMINERS[Number(a)-1],EXAMINERS[Number(b)-1]];if(!validPair(pair)){alert("Két különböző oktatót válassz!");return;}rec.examiners=pair;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
+  byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!canFinishDraw(rec)||! /^[1-5]$/.test(v))return;if(!validPair(rec.examiners)){alert(twoExaminers());return;}rec.grade=Number(v);rec.status="done";rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();render();if(journalDialog.open)journalRenderDialog();});
+  byId("journal-examiners").addEventListener("click",()=>{
+    const rec=journalDay.records[journalViewNumber];
+    if(!journalCheck()||journalViewDate!==journalToday||!rec)return;
+    const choices=EXAMINERS.map((n,i)=>(i+1)+". "+n).join("\n");
+    const a=prompt(jt("1. vizsgáztató sorszáma:","Number for examiner 1:","Nummer der prüfenden Person 1:")+"\n"+choices);
+    if(a===null)return;
+    const b=prompt(jt("2. vizsgáztató sorszáma:","Number for examiner 2:","Nummer der prüfenden Person 2:")+"\n"+choices);
+    if(b===null)return;
+    const pair=[EXAMINERS[Number(a)-1],EXAMINERS[Number(b)-1]];
+    if(!validPair(pair)){alert(twoExaminers());return;}
+    rec.examiners=pair;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();
+  });
   const settingsDialog=byId("settings-dialog"), examinerDialog=byId("examiner-dialog");
   settingsDialog.append(byId("settings-switches"));
-  const settingsClose=document.createElement("button");settingsClose.type="button";settingsClose.textContent="OK";settingsClose.addEventListener("click",()=>settingsDialog.close());settingsDialog.append(settingsClose);
-  byId("settings-open").addEventListener("click",()=>{show("settings-title",jt("Beállítások","Settings"));show("settings-date",jt("Mai vizsganap: ","Exam date: ")+journalToday);settingsDialog.showModal();});
-  byId("examiner-open").addEventListener("click",()=>{renderExaminers();show("examiner-title",jt("Vizsgáztatók","Examiners"));examinerDialog.showModal();});
-  byId("examiner-close").addEventListener("click",()=>{if(!validPair(examinerPair())){alert(jt("Két különböző oktatót válassz!","Choose two different examiners!"));return;}examinerDialog.close();});
-  function openFinish(n){if(!journalCheck()||!journalDay.records[n])return;journalViewDate=journalToday;journalViewNumber=n;byId("grade-value").value="";byId("grade-dialog").showModal();}
+  const settingsClose=document.createElement("button");settingsClose.id="settings-close";settingsClose.type="button";settingsClose.addEventListener("click",()=>settingsDialog.close());settingsDialog.append(settingsClose);
+  byId("settings-open").addEventListener("click",()=>settingsDialog.showModal());
+  byId("examiner-open").addEventListener("click",()=>{renderExaminers();examinerDialog.showModal();});
+  byId("examiner-close").addEventListener("click",()=>{if(!validPair(examinerPair())){alert(twoExaminers());return;}examinerDialog.close();});
+  function openFinish(n){
+    const record=journalDay.records[n];
+    if(!journalCheck()||!canFinishDraw(record))return;
+    journalViewDate=journalToday;journalViewNumber=n;
+    show("grade-title",jt("Jegy rögzítése","Record grade","Note eintragen"));
+    show("grade-label",jt("Érdemjegy (1–5)","Grade (1–5)","Note (1–5)"));
+    show("grade-cancel",jt("Mégse","Cancel","Abbrechen"));
+    show("grade-submit",jt("Mentés","Save","Speichern"));
+    byId("grade-value").value="";byId("grade-dialog").showModal();
+  }
   byId("finish-current").addEventListener("click",()=>openFinish(journalActive));
   // Keep the grade dialog independent of the journal window.
   document.body.append(byId("grade-dialog"));

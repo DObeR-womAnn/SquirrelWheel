@@ -168,6 +168,22 @@
 .draw-guide img { width:96px; height:96px; object-fit:contain; flex:none; }
 .draw-guide span { max-width:9rem; line-height:1.2; }
 @media(max-width:740px){ .draw-guide img {width:52px;height:52px;} }
+ .journal-bar {display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;margin:0 0 .8rem;color:var(--orange-light);font-weight:700}
+ #journal-number {min-width:76px} #journal-count {font-size:.88rem;color:#ded5c9}
+ #journal-warning {color:#ffd280;font-weight:700;margin-bottom:.7rem}
+ #journal-dialog {width:min(900px,calc(100% - 2rem));max-height:88vh;overflow:auto}
+ #journal-dialog select {width:auto;max-width:100%}
+ .journal-tools {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.8rem}
+ .journal-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.35rem}
+ .journal-grid button {padding:.35rem .2rem;min-height:48px;font-size:.85rem;overflow-wrap:anywhere}
+ .journal-grid button[aria-pressed=true] {border-color:var(--orange);box-shadow:inset 0 0 0 1px var(--orange)}
+ .journal-grid button[data-state=done] {background:#294432}
+ .journal-grid button[data-state=oral] {background:#684319}
+ .journal-grid button[data-state=empty] {opacity:.55}
+ #journal-detail {margin-top:1rem;padding:.85rem;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+ #journal-status {display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem}
+ #journal-note {color:#ded5c9;font-size:.85rem;margin:.75rem 0}
+ @media(max-width:520px){.journal-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -202,6 +218,13 @@
       <button type="button" id="fullscreen"><span class="fullscreen-mark" aria-hidden="true">⛶</span><span id="fullscreen-text">Teljes képernyő</span></button>
     </div>
   </div>
+  <div id="journal-bar" class="journal-bar">
+    <label for="journal-number" id="journal-number-label">Vizsgázó</label>
+    <select id="journal-number" aria-labelledby="journal-number-label"></select>
+    <button id="journal-open" type="button">📋 Vizsganapló</button>
+    <span id="journal-count" aria-live="polite"></span>
+  </div>
+  <p id="journal-warning" role="alert" hidden></p>
   <section class="stage" aria-labelledby="core-label">
     <div class="station">
       <div class="wheel" id="wheel" aria-hidden="true">
@@ -238,6 +261,19 @@
     <button type="button" id="next" hidden>Következő vizsgázó</button>
   </div>
   <p id="message" role="status" hidden></p>
+  <dialog id="journal-dialog" aria-labelledby="journal-title">
+    <h2 id="journal-title">Vizsganapló</h2>
+    <div class="journal-tools">
+      <label id="journal-date-label" for="journal-date">Vizsganap</label>
+      <select id="journal-date"></select>
+      <button type="button" id="journal-export">Excel (CSV)</button>
+    </div>
+    <div id="journal-grid" class="journal-grid"></div>
+    <div id="journal-detail" aria-live="polite"></div>
+    <div id="journal-status"></div>
+    <p id="journal-note"></p>
+    <div class="dialog-actions"><button type="button" id="journal-close">Bezárás</button></div>
+  </dialog>
   <dialog id="choice" aria-labelledby="choice-title">
     <form id="choice-form">
       <h2 id="choice-title"></h2>
@@ -344,6 +380,7 @@
     byId("next").hidden = !selected.length;
     show("next", ui.next);
     show("fullscreen-text", document.fullscreenElement ? ui.exit : ui.full);
+    journalRender();
   }
 
   function animate(...revealed) {
@@ -359,7 +396,7 @@
   }
 
   function drawCore() {
-    if (coreComplete()) return;
+    if (!journalCanDraw() || coreComplete()) return;
     const index = selected.length;
     const pool = bank().core;
     const row = choose(pool.filter(candidate => !seen.has(candidate)));
@@ -368,13 +405,14 @@
     const topic = row.swap ? choose(pool.filter(candidate => !candidate.swap && !seen.has(candidate))) : row;
     seen.add(topic);
     selected.push(topic);
+    journalRecord("core", {slot:index+1, drawn:row, topic});
     render();
     animate(cards[index]);
     cards[index].focus({ preventScroll: true });
   }
 
   function drawExtra() {
-    if (!coreComplete()) return;
+    if (!journalCanDraw() || !coreComplete()) return;
     if (extra?.choice) { openChoice(); return; }
     if (extra) return;
     const row = choose(bank().extra);
@@ -384,6 +422,7 @@
     } else {
       extra = row;
     }
+    journalRecord("extra", {drawn:row, topic:extra});
     render();
     animate(extraCard);
     if (extra.choice) openChoice();
@@ -391,14 +430,16 @@
   }
 
   function swapTopic(index) {
-    if (!coreComplete() || swapped.has(index) || swapped.size >= swapAllowance) return;
+    if (!journalCanDraw() || !coreComplete() || swapped.has(index) || swapped.size >= swapAllowance) return;
     const pool = bank().core.filter(row => !row.swap && !seen.has(row));
     if (!pool.length) return;
     if (!window.confirm(language === "hu" ? `Biztosan visszaadja a(z) ${index + 1}. tételt? Új törzsanyag tételt húz, a csere nem vonható vissza.` : `Return topic ${index + 1} and draw a new core topic? This swap cannot be undone.`)) return;
     const replacement = choose(pool);
     seen.add(replacement);
     swapped.add(index);
+    const previous = selected[index];
     selected[index] = replacement;
+    journalRecord("swap", {slot:index+1, previous, topic:replacement});
     render();
     animate(cards[index]);
     cards[index].focus({ preventScroll: true });
@@ -430,14 +471,16 @@
 
   byId("draw").addEventListener("click", drawCore);
   byId("draw-extra").addEventListener("click", drawExtra);
-  byId("next").addEventListener("click", () => { reset(); byId("draw").focus(); });
+  byId("next").addEventListener("click", journalNext);
   document.querySelectorAll("[data-swap]").forEach(button => button.addEventListener("click", () => swapTopic(Number(button.dataset.swap))));
   byId("choice-close").addEventListener("click", () => dialog.close());
   byId("choice-form").addEventListener("submit", event => {
     event.preventDefault();
     const row = bank().extra.find(row => row.id === Number(choiceSelect.value));
-    if (!row || row.swap || row.choice) return;
+    if (!row || row.swap || row.choice || !journalCanDraw()) return;
+    const previous = extra;
     extra = row;
+    journalRecord("choice", {previous, topic:row});
     dialog.close();
     render();
     animate(extraCard);
@@ -445,11 +488,14 @@
   });
   document.querySelectorAll("[data-lang]").forEach(button => button.addEventListener("click", () => {
     language = button.dataset.lang;
+    if (journalActive && journalDay.records[journalActive] && journalCheck(false)) journalRecord("language", {});
     byId("message").hidden = true;
     render();
   }));
   document.querySelectorAll("[data-term]").forEach(button => button.addEventListener("click", () => {
     if (term === button.dataset.term) return;
+    if (!journalCheck()) return;
+    if (selected.length) { alert(jt("A már megkezdett húzás tárgya nem módosítható. Lépj a következő vizsgázóra.", "The course cannot be changed after a draw. Move to the next examinee.")); return; }
     term = button.dataset.term;
     reset();
   }));
@@ -464,6 +510,190 @@
     }
   });
   document.addEventListener("fullscreenchange", render);
+
+  // Daily exam journal: browser-local, numbered, independent of random topic pools.
+  const JOURNAL_KEY = "squirrelwheel.examJournal.v1";
+  const journalDate = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
+  const journalToday = journalDate();
+  const jt = (hu,en) => language === "hu" ? hu : en;
+  const journalSlots = Array.from({length:25}, (_,i)=>i+1);
+  let journalStore = {version:1,days:{}}, journalRaw = null, journalError = "";
+  try {
+    journalRaw = localStorage.getItem(JOURNAL_KEY);
+    if (journalRaw !== null) {
+      const parsed = JSON.parse(journalRaw);
+      if (parsed.version !== 1 || !parsed.days || typeof parsed.days !== "object") throw Error("Invalid journal");
+      journalStore = parsed;
+    }
+  } catch(e) { journalError = "storage"; }
+  const journalDay = journalStore.days[journalToday] ||= {active:1,records:{}};
+  const journalFree = () => journalSlots.find(n=>!journalDay.records[n]) ?? null;
+  let journalActive = journalDay.active;
+  if (!journalSlots.includes(journalActive)) journalActive = journalFree();
+  let journalViewDate = journalToday, journalViewNumber = journalActive || 1;
+  const journalDialog = byId("journal-dialog");
+  const journalStatusText = status => ({preparing:jt("Kidolgoz","Preparing"),oral:jt("Felel","Examining"),done:jt("Végzett","Finished"),empty:jt("Üres","Empty")}[status] || status);
+  const journalTitle = (row,lang=language) => row ? "#" + String(row.id).padStart(2,"0") + " · " + (row[lang] || row.hu || "") : "—";
+  function journalWarning() {
+    const msg = journalError === "date" ? jt("Új vizsganap kezdődött. Frissítsd az oldalt.","A new exam day has started. Reload this page.") :
+      journalError === "changed" ? jt("A napló másik ablakban változott. Frissítsd az oldalt; csak egy tételhúzó ablakot használj.","The journal changed in another tab. Reload and use only one draw window.") :
+      journalError ? jt("A vizsganapló mentése nem működik. A további húzás leállt. Exportáld a látható adatokat, és ellenőrizd a böngésző tárhelyét.","Journal storage is unavailable. Drawing is paused. Export visible data and check browser storage.") : "";
+    show("journal-warning",msg);
+    byId("journal-warning").hidden = !msg;
+    if (journalError) {
+      byId("draw").disabled = true;
+      byId("draw-extra").disabled = true;
+      byId("next").disabled = true;
+      document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);
+    }
+  }
+  function journalCheck(warn=true) {
+    if (!journalError && journalDate() !== journalToday) journalError = "date";
+    if (!journalError) {
+      try { if (localStorage.getItem(JOURNAL_KEY) !== journalRaw) journalError="changed"; }
+      catch(e) { journalError="storage"; }
+    }
+    if (journalError && warn) journalWarning();
+    return !journalError;
+  }
+  function journalPersist() {
+    if (!journalCheck()) return false;
+    journalDay.active=journalActive;
+    try {
+      const raw=JSON.stringify(journalStore);
+      localStorage.setItem(JOURNAL_KEY,raw);
+      journalRaw=raw;
+      return true;
+    } catch(e) { journalError="storage"; journalWarning(); return false; }
+  }
+  function journalCanDraw() {
+    return journalCheck() && journalActive !== null && (!journalDay.records[journalActive] || journalDay.records[journalActive].status==="preparing");
+  }
+  function journalRecord(action, details) {
+    const rec = journalDay.records[journalActive] ||= {number:journalActive,created:new Date().toISOString(),status:"preparing",history:[]};
+    Object.assign(rec,{term,language,selected:[...selected],extra,swapAllowance,swapped:[...swapped],seen:[...seen].map(x=>x.id),updated:new Date().toISOString()});
+    if (action !== "language") rec.history.push({action,...details,at:rec.updated});
+    journalPersist();
+  }
+  function journalNext() {
+    if (!journalCheck() || !selected.length) return;
+    if ((!coreComplete() || extra?.choice) && !confirm(jt("A húzás még nem teljes. Megőrzöd így a naplóban, és továbblépsz?","The draw is incomplete. Keep it in the journal and move on?"))) return;
+    journalActive=journalFree();
+    if (!journalPersist()) return;
+    reset();
+    byId("draw").focus();
+  }
+  function journalRestore() {
+    const rec=journalDay.records[journalActive];
+    if (!rec) return;
+    if (!banks[rec.term] || !Array.isArray(rec.selected) || !Array.isArray(rec.seen) || !Array.isArray(rec.swapped)) { journalError="storage"; return; }
+    term=rec.term; language=copy[rec.language]?rec.language:"hu";
+    const canonical=(row,pool)=>pool.find(x=>x.id===row.id)||row;
+    selected=rec.selected.map(x=>canonical(x,bank().core));
+    extra=rec.extra?canonical(rec.extra,bank().extra):null;
+    swapAllowance=rec.swapAllowance;
+    swapped=new Set(rec.swapped);
+    seen=new Set(rec.seen.map(id=>bank().core.find(x=>x.id===id)).filter(Boolean));
+  }
+  function journalRender() {
+    const count=Object.keys(journalDay.records).length;
+    show("journal-number-label",jt("Vizsgázó","Examinee"));
+    show("journal-open",jt("📋 Vizsganapló","📋 Exam journal"));
+    show("journal-count",count+" / 25 "+jt("naplózva","recorded"));
+    const select=byId("journal-number");
+    select.replaceChildren();
+    for (const n of journalSlots) {
+      const rec=journalDay.records[n];
+      if (!rec || n===journalActive) select.add(new Option(String(n)+".",String(n)));
+    }
+    if (journalActive===null) select.add(new Option(jt("Megtelt","Full"),"",true,true));
+    else select.value=String(journalActive);
+    select.disabled=!!journalError || !!selected.length || journalActive===null;
+    const activeRecord=journalDay.records[journalActive];
+    if (journalActive===null || (activeRecord && activeRecord.status!=="preparing")) {
+      byId("draw").disabled=true; byId("draw-extra").disabled=true;
+      document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);
+    } else document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=false);
+    byId("next").disabled=false;
+    if (journalActive===null) byId("next").hidden=true;
+    journalWarning();
+  }
+  function journalDetail(rec) {
+    if (!rec) return jt("Ehhez a sorszámhoz még nincs húzás.","No draw has been recorded for this number.");
+    const time = new Date(rec.created).toLocaleTimeString(language==="hu"?"hu-HU":"en-GB",{hour:"2-digit",minute:"2-digit"});
+    const lines=[jt("Vizsgázó","Examinee")+" "+rec.number+" · "+rec.term+". · "+rec.language.toUpperCase()+" · "+time+" · "+journalStatusText(rec.status)];
+    for(let i=0;i<2;i++) lines.push(jt("Kötelező","Required")+" "+(i+1)+": "+journalTitle(rec.selected[i]));
+    lines.push(jt("Extra","Extra")+": "+journalTitle(rec.extra));
+    for (const ev of rec.history) {
+      if(ev.action==="swap") lines.push(jt("Csere","Swap")+" "+ev.slot+": "+journalTitle(ev.previous)+" → "+journalTitle(ev.topic));
+      if(ev.action==="choice") lines.push(jt("Extra választása","Extra choice")+": "+journalTitle(ev.previous)+" → "+journalTitle(ev.topic));
+      if((ev.action==="core"||ev.action==="extra") && ev.drawn.swap) lines.push(jt("Kihúzott cserekártya","Drawn swap card")+": "+journalTitle(ev.drawn)+" → "+journalTitle(ev.topic));
+    }
+    if (rec.selected.length<2 || rec.extra?.choice) lines.push(jt("Figyelem: nem teljes húzás.","Note: incomplete draw."));
+    return lines.join("\n");
+  }
+  function journalRenderDialog() {
+    show("journal-title",jt("Vizsganapló","Exam journal"));
+    show("journal-date-label",jt("Vizsganap","Exam date"));
+    show("journal-close",jt("Bezárás","Close"));
+    show("journal-note",jt("Helyi napló ezen a böngészőprofilon. A böngészőadatok törlése elveszítheti a naplót. A CSV fájl Excelben megnyitható. Korábbi vizsganapok csak olvashatók.","Local journal in this browser profile. Clearing browser data can remove it. CSV opens in Excel. Previous exam days are read-only."));
+    const dates=byId("journal-date");
+    dates.replaceChildren(...Object.keys(journalStore.days).sort().reverse().map(d=>new Option(d,d)));
+    dates.value=journalViewDate;
+    const day=journalStore.days[journalViewDate];
+    const grid=byId("journal-grid");
+    grid.replaceChildren();
+    for(const n of journalSlots){
+      const rec=day.records[n], btn=document.createElement("button");
+      btn.type="button";btn.textContent=n+". · "+journalStatusText(rec?.status||"empty");
+      btn.dataset.state=rec?.status||"empty";btn.setAttribute("aria-pressed",String(n===journalViewNumber));
+      btn.addEventListener("click",()=>{journalViewNumber=n;journalRenderDialog();});
+      grid.append(btn);
+    }
+    const rec=day.records[journalViewNumber];
+    show("journal-detail",journalDetail(rec));
+    const status=byId("journal-status");status.replaceChildren();
+    if(rec && journalViewDate===journalToday && !journalError){
+      for(const key of ["preparing","oral","done"]){
+        const btn=document.createElement("button");btn.type="button";btn.textContent=journalStatusText(key);btn.disabled=rec.status===key;
+        btn.addEventListener("click",()=>{if(!journalCheck()) return;rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
+        status.append(btn);
+      }
+    }
+    byId("journal-export").disabled=!Object.keys(day.records).length;
+  }
+  function journalExport() {
+    const day=journalStore.days[journalViewDate];
+    const rows=[["Date","Examinee","Course","Language","Drawn at","Status","Core 1 HU","Core 1 EN","Core 2 HU","Core 2 EN","Extra HU","Extra EN","History HU","History EN"]];
+    for(const n of journalSlots){
+      const rec=day.records[n];if(!rec)continue;
+      const hist=lang=>rec.history.map(e=>[e.at,e.action,e.slot||"",e.drawn?journalTitle(e.drawn,lang):"",e.previous?journalTitle(e.previous,lang):"",e.topic?journalTitle(e.topic,lang):""].join(" ")).join(" | ");
+      rows.push([journalViewDate,n,rec.term,rec.language,rec.created,rec.status,...[rec.selected[0],rec.selected[1],rec.extra].flatMap(x=>[journalTitle(x,"hu"),journalTitle(x,"en")]),hist("hu"),hist("en")]);
+    }
+    const quote=x=>'"'+String(x??"").replace(/"/g,'""')+'"';
+    const blob=new Blob(["\uFEFF"+rows.map(row=>row.map(quote).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+    const url=URL.createObjectURL(blob), a=document.createElement("a");
+    a.href=url;a.download="Mokuskerek_"+journalViewDate+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  byId("journal-number").addEventListener("change",()=>{
+    if(!journalCheck() || selected.length)return;
+    const n=Number(byId("journal-number").value);
+    if(!journalSlots.includes(n)||journalDay.records[n])return;
+    journalActive=n;journalPersist();render();
+  });
+  byId("journal-open").addEventListener("click",()=>{
+    journalCheck();journalViewDate=journalToday;
+    journalViewNumber=journalDay.records[journalActive]?journalActive:(journalSlots.find(n=>journalDay.records[n])||1);
+    journalRenderDialog();journalDialog.showModal();
+  });
+  byId("journal-close").addEventListener("click",()=>journalDialog.close());
+  byId("journal-date").addEventListener("change",()=>{
+    journalViewDate=byId("journal-date").value;journalViewNumber=journalSlots.find(n=>journalStore.days[journalViewDate].records[n])||1;journalRenderDialog();
+  });
+  byId("journal-export").addEventListener("click",journalExport);
+  window.addEventListener("storage",e=>{if(e.key===JOURNAL_KEY||e.key===null){journalCheck();render();if(journalDialog.open)journalRenderDialog();}});
+  journalRestore();
+
   render();
 </script>
 

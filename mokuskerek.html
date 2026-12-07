@@ -164,6 +164,10 @@
   @media (prefers-reduced-motion: reduce) {
     .spin .orbit, .spin .rim, .reveal { animation: none; }
   }
+.draw-guide { display:flex; align-items:center; gap:.45rem; color:var(--orange-light); font-weight:700; font-size:.9rem; }
+.draw-guide img { width:72px; height:72px; object-fit:contain; flex:none; }
+.draw-guide span { max-width:9rem; line-height:1.2; }
+@media(max-width:740px){ .draw-guide img {width:52px;height:52px;} }
 </style>
 </head>
 <body>
@@ -227,6 +231,7 @@
   </section>
   <div class="actions">
     <div class="draw-actions">
+      <div class="draw-guide" id="draw-guide"><span id="draw-guide-text">Itt húzz tételt!</span><img src="data:image/webp;base64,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" alt="" width="72" height="72"></div>
       <button type="button" id="draw" class="primary">1. tétel húzása</button>
       <button type="button" id="draw-extra" class="extra-button" disabled>1 extra húzása</button>
     </div>
@@ -330,6 +335,8 @@
     showCard(extraCard, `${ui.extra[term]}${extra ? ` · ${topicLabel(extra)}` : ""}`, extraTitle || ui.extraWaiting, !!extra);
     byId("reward").hidden = !swapAllowance;
     show("reward", swapped.size < swapAllowance ? ui.allowance(swapAllowance - swapped.size) : ui.spent);
+    byId("draw-guide").hidden = coreComplete() && !!extra && !extra.choice;
+    show("draw-guide-text", language === "hu" ? (coreComplete() ? "Itt húzhatsz extra tételt!" : "Itt húzz tételt!") : (coreComplete() ? "Draw an extra topic here!" : "Draw your topic here!"));
     byId("draw").disabled = coreComplete();
     show("draw", coreComplete() ? ui.drawn : ui.draw(selected.length));
     byId("draw-extra").disabled = !coreComplete() || (!!extra && !extra.choice);

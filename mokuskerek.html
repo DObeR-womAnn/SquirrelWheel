@@ -184,6 +184,10 @@
  #journal-status {display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem}
  #journal-note {color:#ded5c9;font-size:.85rem;margin:.75rem 0}
  @media(max-width:520px){.journal-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
+#journal-count[hidden],#finish-current[hidden]{display:none!important}
+#settings-dialog .switches{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
+#examiner-dialog,#settings-dialog{max-width:min(420px,90vw)}
+#examiner-controls select{width:100%}
 </style>
 </head>
 <body>
@@ -203,14 +207,14 @@
         <p class="institution-name" id="institution-name">Orvosi Biológiai Intézet</p>
       </div>
     </div>
-    <div class="tabs" id="languages" role="group" aria-label="Nyelv">
+    <button type="button" id="settings-open" aria-label="Beállítások" title="Beállítások">⚙</button><dialog id="settings-dialog"><h2 id="settings-title">Beállítások</h2><p id="settings-date"></p><div class="tabs" id="languages" role="group" aria-label="Nyelv">
       <button type="button" data-lang="hu" aria-label="Magyar" aria-pressed="true">HU</button>
       <button type="button" data-lang="en" aria-label="English" aria-pressed="false">EN</button>
     </div>
-  </header>
+  </dialog></header>
   <div class="toolbar">
     <p class="course" id="course">Sejtbiológia és molekuláris genetika I.</p>
-    <div class="switches">
+    <div class="switches" id="settings-switches">
       <div class="tabs" id="courses" role="group" aria-label="Tárgy">
         <button type="button" data-term="I" aria-pressed="true">I</button>
         <button type="button" data-term="II" aria-pressed="false">II</button>
@@ -221,8 +225,8 @@
   <div id="journal-bar" class="journal-bar">
     <label for="journal-number" id="journal-number-label">Vizsgázó</label>
     <select id="journal-number" aria-labelledby="journal-number-label"></select>
-    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><span id="examiner-controls" style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center"><label for="examiner-one">1. vizsgáztató</label><select id="examiner-one" required></select><label for="examiner-two">2. vizsgáztató</label><select id="examiner-two" required></select><label style="display:inline-flex;align-items:center;gap:.35rem"><input type="checkbox" id="examiner-all"><span id="examiner-all-label">Alkalmazás az aznapi összes vizsgázóra</span></label></span><button id="journal-open" type="button">📋 Vizsganapló</button>
-    <span id="journal-count" aria-live="polite"></span>
+    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><dialog id="examiner-dialog"><h2 id="examiner-title">Vizsgáztatók</h2><div id="examiner-controls" style="display:flex;gap:.7rem;flex-direction:column;align-items:stretch"><label for="examiner-one">1. vizsgáztató</label><select id="examiner-one" required></select><label for="examiner-two">2. vizsgáztató</label><select id="examiner-two" required></select><label style="display:inline-flex;align-items:center;gap:.35rem"><input type="checkbox" id="examiner-all"><span id="examiner-all-label">Alkalmazás az aznapi összes vizsgázóra</span></label></div><div class="dialog-actions"><button type="button" id="examiner-close">Kész</button></div></dialog><button id="journal-open" type="button">📋 Vizsganapló</button>
+    <span id="journal-count" aria-live="polite" hidden></span>
   </div>
   <p id="journal-warning" role="alert" hidden></p>
   <section class="stage" aria-labelledby="core-label">
@@ -258,7 +262,7 @@
       <button type="button" id="draw" class="primary">1. tétel húzása</button>
       <button type="button" id="draw-extra" class="extra-button" disabled>1 extra húzása</button>
     </div>
-    <button type="button" id="next" hidden>Következő vizsgázó</button>
+    <button type="button" id="finish-current" hidden>Vizsga lezárása</button><button type="button" id="next" hidden>Következő vizsgázó</button>
   </div>
   <p id="message" role="status" hidden></p>
   <dialog id="journal-dialog" aria-labelledby="journal-title">
@@ -607,6 +611,10 @@
   }
   function journalRender() {
     renderExaminers();
+    const pairReady=validPair(examinerPair());
+    const examinerButton=byId("examiner-open");examinerButton.textContent=pairReady?"♙":"♙ "+jt("Vizsgáztatók kiválasztása","Select examiners");
+    examinerButton.disabled=journalActive===null||!!journalError;
+    const finish=byId("finish-current");finish.hidden=!journalDay.records[journalActive]||journalDay.records[journalActive].status==="done";finish.disabled=!!journalError;finish.textContent=jt("Vizsga lezárása","Finish exam");
     const count=Object.keys(journalDay.records).length;
     show("journal-number-label",jt("Vizsgázó","Examinee"));
     show("journal-open",jt("📋 Vizsganapló","📋 Exam journal"));
@@ -672,12 +680,12 @@
     const edit=byId("journal-edit-name");edit.value=day.names?.[journalViewNumber]||"";edit.disabled=journalViewDate!==journalToday||!!journalError;
     const status=byId("journal-status");status.replaceChildren();
     const editable=!!rec && journalViewDate===journalToday && !journalError;
-    byId("journal-grade").hidden=!editable;byId("journal-examiners").hidden=!editable;
+    byId("journal-grade").hidden=!editable||rec.status!=="done";byId("journal-examiners").hidden=!editable;
     byId("journal-grade").textContent=rec?.grade?"Jegy módosítása (rejtett)":"Jegy rögzítése (rejtett)";
     if(rec && journalViewDate===journalToday && !journalError){
       for(const key of ["preparing","oral","done"]){
         const btn=document.createElement("button");btn.type="button";btn.textContent=journalStatusText(key);btn.disabled=rec.status===key;
-        btn.addEventListener("click",()=>{if(!journalCheck()) return;if(key==="done"&&(!validPair(rec.examiners)||!rec.grade)){alert("A lezáráshoz két különböző vizsgáztató és érdemjegy szükséges.");return;}rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
+        btn.addEventListener("click",()=>{if(!journalCheck()) return;if(key==="done"){if(!validPair(rec.examiners)){alert("Két különböző vizsgáztató szükséges.");return;}openFinish(journalViewNumber);return;}rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
         status.append(btn);
       }
     }
@@ -736,8 +744,18 @@
   byId("examiner-all").addEventListener("change",()=>{if(!journalCheck()||journalActive===null)return;const pair=[...examinerPair()];const enabled=byId("examiner-all").checked;if(enabled&&!validPair(pair)){render();return;}journalDay.examinerAll=enabled;if(enabled){journalDay.examiners=pair;journalDay.examinerDrafts={};}else{journalDay.examinerDrafts[journalActive]=pair;journalDay.examiners=[];}journalPersist();render();});
   byId("journal-grade").addEventListener("click",()=>{if(!journalCheck()||journalViewDate!==journalToday||!journalDay.records[journalViewNumber])return;byId("grade-value").value="";byId("grade-dialog").showModal();});
   byId("grade-cancel").addEventListener("click",()=>byId("grade-dialog").close());
-  byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!rec||! /^[1-5]$/.test(v))return;rec.grade=Number(v);rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();journalRenderDialog();});
+  byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!rec||! /^[1-5]$/.test(v))return;if(!validPair(rec.examiners)){alert("Két különböző vizsgáztató szükséges.");return;}rec.grade=Number(v);rec.status="done";rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();render();if(journalDialog.open)journalRenderDialog();});
   byId("journal-examiners").addEventListener("click",()=>{const rec=journalDay.records[journalViewNumber];if(!journalCheck()||journalViewDate!==journalToday||!rec)return;const choices=EXAMINERS.map((n,i)=>(i+1)+". "+n).join("\n");const a=prompt("1. vizsgáztató sorszáma:\n"+choices);if(a===null)return;const b=prompt("2. vizsgáztató sorszáma:\n"+choices);if(b===null)return;const pair=[EXAMINERS[Number(a)-1],EXAMINERS[Number(b)-1]];if(!validPair(pair)){alert("Két különböző oktatót válassz!");return;}rec.examiners=pair;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
+  const settingsDialog=byId("settings-dialog"), examinerDialog=byId("examiner-dialog");
+  settingsDialog.append(byId("settings-switches"));
+  const settingsClose=document.createElement("button");settingsClose.type="button";settingsClose.textContent="OK";settingsClose.addEventListener("click",()=>settingsDialog.close());settingsDialog.append(settingsClose);
+  byId("settings-open").addEventListener("click",()=>{show("settings-title",jt("Beállítások","Settings"));show("settings-date",jt("Mai vizsganap: ","Exam date: ")+journalToday);settingsDialog.showModal();});
+  byId("examiner-open").addEventListener("click",()=>{renderExaminers();show("examiner-title",jt("Vizsgáztatók","Examiners"));examinerDialog.showModal();});
+  byId("examiner-close").addEventListener("click",()=>{if(!validPair(examinerPair())){alert(jt("Két különböző oktatót válassz!","Choose two different examiners!"));return;}examinerDialog.close();});
+  function openFinish(n){if(!journalCheck()||!journalDay.records[n])return;journalViewDate=journalToday;journalViewNumber=n;byId("grade-value").value="";byId("grade-dialog").showModal();}
+  byId("finish-current").addEventListener("click",()=>openFinish(journalActive));
+  // Keep the grade dialog independent of the journal window.
+  document.body.append(byId("grade-dialog"));
   journalRestore();
 
   render();

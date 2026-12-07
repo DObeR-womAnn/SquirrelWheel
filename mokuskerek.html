@@ -221,7 +221,7 @@
   <div id="journal-bar" class="journal-bar">
     <label for="journal-number" id="journal-number-label">Vizsgázó</label>
     <select id="journal-number" aria-labelledby="journal-number-label"></select>
-    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><span id="examiner-controls" style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center"><label for="examiner-one">1. vizsgáztató</label><select id="examiner-one" required></select><label for="examiner-two">2. vizsgáztató</label><select id="examiner-two" required></select></span><button id="journal-open" type="button">📋 Vizsganapló</button>
+    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><span id="examiner-controls" style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center"><label for="examiner-one">1. vizsgáztató</label><select id="examiner-one" required></select><label for="examiner-two">2. vizsgáztató</label><select id="examiner-two" required></select><label style="display:inline-flex;align-items:center;gap:.35rem"><input type="checkbox" id="examiner-all"><span id="examiner-all-label">Alkalmazás az aznapi összes vizsgázóra</span></label></span><button id="journal-open" type="button">📋 Vizsganapló</button>
     <span id="journal-count" aria-live="polite"></span>
   </div>
   <p id="journal-warning" role="alert" hidden></p>
@@ -530,10 +530,12 @@
   journalDay.names ||= {};
   const EXAMINERS = ["Belecz István","Boldogkői Zsolt","Csabai Zsolt","Kiss András","Nagy Gergely Ármin","Petkovits Tamás","Prazsák István","Tombácz Dóra","Torma Gábor"];
   journalDay.examiners ||= [];
+  journalDay.examinerAll ??= false;
+  journalDay.examinerDrafts ||= {};
   const validPair = p => Array.isArray(p) && p.length===2 && p[0]!==p[1] && p.every(x=>EXAMINERS.includes(x));
-  function examinerPair(){return journalDay.records[journalActive]?.examiners || journalDay.examiners;}
-  function renderExaminers(){const pair=examinerPair(); for(const [i,id] of ["examiner-one","examiner-two"].entries()){const el=byId(id);el.replaceChildren(new Option("Válassz oktatót",""),...EXAMINERS.map(n=>new Option(n,n)));el.value=pair[i]||"";for(const opt of el.options)if(opt.value && opt.value===pair[1-i])opt.disabled=true;el.disabled=!!journalError||journalActive===null||!!journalDay.records[journalActive];}}
-  function saveExaminers(){if(!journalCheck()||journalDay.records[journalActive])return; journalDay.examiners=[byId("examiner-one").value,byId("examiner-two").value];journalPersist();render();}
+  function examinerPair(){return journalDay.records[journalActive]?.examiners || (journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []));}
+  function renderExaminers(){const pair=examinerPair(); for(const [i,id] of ["examiner-one","examiner-two"].entries()){const el=byId(id);el.replaceChildren(new Option("Válassz oktatót",""),...EXAMINERS.map(n=>new Option(n,n)));el.value=pair[i]||"";for(const opt of el.options)if(opt.value && opt.value===pair[1-i])opt.disabled=true;el.disabled=!!journalError||journalActive===null||!!journalDay.records[journalActive];}const cb=byId("examiner-all");cb.checked=journalDay.examinerAll;cb.disabled=!!journalError||journalActive===null||(!journalDay.examinerAll&&!validPair(pair));show("examiner-all-label",jt("Alkalmazás az aznapi összes vizsgázóra","Apply to all examinees today"));}
+  function saveExaminers(){if(!journalCheck()||journalDay.records[journalActive])return; const pair=[byId("examiner-one").value,byId("examiner-two").value];journalDay.examinerDrafts[journalActive]=pair;if(journalDay.examinerAll)journalDay.examiners=pair;journalPersist();render();}
   const journalFree = () => journalSlots.find(n=>!journalDay.records[n]) ?? null;
   let journalActive = journalDay.active;
   if (!journalSlots.includes(journalActive)) journalActive = journalFree();
@@ -578,7 +580,7 @@
   }
   function journalRecord(action, details) {
     const rec = journalDay.records[journalActive] ||= {number:journalActive,created:new Date().toISOString(),status:"preparing",history:[]};
-    if(!validPair(rec.examiners))rec.examiners=[...journalDay.examiners];
+    if(!validPair(rec.examiners))rec.examiners=[...(journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []))];
     Object.assign(rec,{term,language,selected:[...selected],extra,swapAllowance,swapped:[...swapped],seen:[...seen].map(x=>x.id),updated:new Date().toISOString()});
     if (action !== "language") rec.history.push({action,...details,at:rec.updated});
     journalPersist();
@@ -731,6 +733,7 @@
   byId("journal-export").addEventListener("click",journalExport);
   window.addEventListener("storage",e=>{if(e.key===JOURNAL_KEY||e.key===null){journalCheck();render();if(journalDialog.open)journalRenderDialog();}});
   byId("examiner-one").addEventListener("change",saveExaminers);byId("examiner-two").addEventListener("change",saveExaminers);
+  byId("examiner-all").addEventListener("change",()=>{if(!journalCheck()||journalActive===null)return;const pair=[...examinerPair()];const enabled=byId("examiner-all").checked;if(enabled&&!validPair(pair)){render();return;}journalDay.examinerAll=enabled;if(enabled){journalDay.examiners=pair;journalDay.examinerDrafts={};}else{journalDay.examinerDrafts[journalActive]=pair;journalDay.examiners=[];}journalPersist();render();});
   byId("journal-grade").addEventListener("click",()=>{if(!journalCheck()||journalViewDate!==journalToday||!journalDay.records[journalViewNumber])return;byId("grade-value").value="";byId("grade-dialog").showModal();});
   byId("grade-cancel").addEventListener("click",()=>byId("grade-dialog").close());
   byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!rec||! /^[1-5]$/.test(v))return;rec.grade=Number(v);rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();journalRenderDialog();});

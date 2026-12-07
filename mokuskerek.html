@@ -466,5 +466,25 @@
   document.addEventListener("fullscreenchange", render);
   render();
 </script>
+<script>
+  // Prefer high-resolution artwork when present; keep the embedded artwork for offline use.
+  (() => {
+    const upgrade = (selector, filename, favicon = false) => {
+      const target = document.querySelector(selector);
+      if (!target) return;
+      const image = new Image();
+      image.onload = () => {
+        target.src = image.src;
+        if (favicon) {
+          const icon = document.querySelector('link[rel="icon"]');
+          if (icon) { icon.type = "image/png"; icon.href = image.src; }
+        }
+      };
+      image.src = new URL(filename + "?v=hd1", document.baseURI).href;
+    };
+    upgrade(".brand-mark", "mascot-header-hd.png", true);
+    upgrade("#draw-guide img", "mascot-guide-hd.png");
+  })();
+</script>
 </body>
 </html>

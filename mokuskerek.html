@@ -265,7 +265,7 @@
       slot: index => `${index + 1}. tétel`, waiting: "Húzásra vár", extraWaiting: "Választható, 1 tétel",
       draw: index => `${index + 1}. tétel húzása`, drawn: "Mindkét tétel kihúzva", extraDraw: "1 extra húzása",
       extraDrawn: "Az extra tétel megvan", chooseExtra: "Extra tétel kiválasztása", next: "Következő vizsgázó",
-      swap: "Tételcsere", allowance: n => `Cserekártya · ${n} törzstétel cserélhető`,
+      swap: "Tételcsere", allowance: n => `Tételcsere · ${n} törzstétel cserélhető`,
       spent: "A tételcsere megtörtént", full: "Teljes képernyő", exit: "Kilépés a teljes képernyőből",
       noFull: "A teljes képernyő itt nem érhető el. A böngésző teljes képernyős módját az F11 billentyűvel kapcsolhatod be.",
       examiner: "A vizsgáztató választ egy extra tételt", student: "A vizsgázó választ egy extra tételt",
@@ -278,7 +278,7 @@
       slot: index => `Topic ${index + 1}`, waiting: "Ready to draw", extraWaiting: "Optional, 1 topic",
       draw: index => `Draw topic ${index + 1}`, drawn: "Both topics drawn", extraDraw: "Draw 1 extra",
       extraDrawn: "Extra topic ready", chooseExtra: "Choose an extra topic", next: "Next examinee",
-      swap: "Swap topic", allowance: n => `Swap card · ${n} core ${n === 1 ? "topic" : "topics"} may be swapped`,
+      swap: "Swap topic", allowance: n => `Topic swap · ${n} core ${n === 1 ? "topic" : "topics"} may be swapped`,
       spent: "Topic swap used", full: "Full screen", exit: "Exit full screen",
       noFull: "Full screen is unavailable here. Press F11 to use your browser’s full-screen mode.",
       examiner: "The examiner chooses one extra topic", student: "The examinee chooses one extra topic",
@@ -289,7 +289,7 @@
   let term = "I";
   let selected = [];
   let extra = null;
-  let swapAllowance = 0;
+  let swapAllowance = 1;
   let swapped = new Set();
   let seen = new Set();
 
@@ -348,7 +348,7 @@
   }
 
   function grant(row) {
-    swapAllowance = Math.min(2, swapAllowance + (row.swap || 0));
+    swapAllowance = Math.max(swapAllowance, row.swap || 0);
   }
 
   function drawCore() {
@@ -385,7 +385,10 @@
 
   function swapTopic(index) {
     if (!coreComplete() || swapped.has(index) || swapped.size >= swapAllowance) return;
-    const replacement = choose(bank().core.filter(row => !row.swap && !seen.has(row)));
+    const pool = bank().core.filter(row => !row.swap && !seen.has(row));
+    if (!pool.length) return;
+    if (!window.confirm(language === "hu" ? `Biztosan visszaadja a(z) ${index + 1}. tételt? Új törzsanyag tételt húz, a csere nem vonható vissza.` : `Return topic ${index + 1} and draw a new core topic? This swap cannot be undone.`)) return;
+    const replacement = choose(pool);
     seen.add(replacement);
     swapped.add(index);
     selected[index] = replacement;
@@ -411,7 +414,7 @@
   function reset() {
     selected = [];
     extra = null;
-    swapAllowance = 0;
+    swapAllowance = 1;
     swapped = new Set();
     seen = new Set();
     byId("message").hidden = true;

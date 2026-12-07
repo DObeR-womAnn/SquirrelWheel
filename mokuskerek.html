@@ -187,6 +187,7 @@
  .journal-grid button[data-state=empty] {opacity:.55}
  #journal-detail {margin-top:1rem;padding:.85rem;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}
  #journal-status {display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem}
+ #journal-delete {color:#ffd2bd;border-color:#a16149}
  #journal-note,#journal-export-status,#journal-merge-status {color:#ded5c9;font-size:.85rem;margin:.75rem 0}
  @media(max-width:520px){.journal-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
 #journal-count[hidden],#finish-current[hidden]{display:none!important}
@@ -303,7 +304,7 @@
     <p id="journal-export-status" role="status" hidden></p>
     <div id="journal-grid" class="journal-grid"></div>
     <div class="journal-tools" style="margin-top:.8rem"><label for="journal-edit-name" id="journal-edit-name-label">Hallgató neve</label><input id="journal-edit-name" type="text" maxlength="160" autocomplete="off"></div><div id="journal-detail" aria-live="polite"></div>
-    <div id="journal-status"></div><div class="journal-tools" style="margin-top:.7rem"><button type="button" id="journal-grade">Jegy rögzítése</button><button type="button" id="journal-examiners">Vizsgáztatók módosítása</button></div><dialog id="grade-dialog" aria-labelledby="grade-title"><form id="grade-form"><h2 id="grade-title">Jegy rögzítése</h2><label id="grade-label" for="grade-value">Érdemjegy (1–5)</label><input id="grade-value" type="password" inputmode="numeric" pattern="[1-5]" maxlength="1" required autocomplete="off"><div class="dialog-actions"><button type="button" id="grade-cancel">Mégse</button><button type="submit" id="grade-submit">Mentés</button></div></form></dialog>
+    <div id="journal-status"></div><div class="journal-tools" style="margin-top:.7rem"><button type="button" id="journal-grade">Jegy rögzítése</button><button type="button" id="journal-examiners">Vizsgáztatók módosítása</button><button type="button" id="journal-delete" hidden>Bejegyzés törlése</button></div><dialog id="grade-dialog" aria-labelledby="grade-title"><form id="grade-form"><h2 id="grade-title">Jegy rögzítése</h2><label id="grade-label" for="grade-value">Érdemjegy (1–5)</label><input id="grade-value" type="password" inputmode="numeric" pattern="[1-5]" maxlength="1" required autocomplete="off"><div class="dialog-actions"><button type="button" id="grade-cancel">Mégse</button><button type="submit" id="grade-submit">Mentés</button></div></form></dialog>
     <p id="journal-note"></p>
     <div class="dialog-actions"><button type="button" id="journal-close">Bezárás</button></div>
   </dialog>
@@ -1170,6 +1171,8 @@
     byId("journal-grade").hidden=!editable||rec.status!=="done";byId("journal-examiners").hidden=!editable;
     byId("journal-grade").textContent=rec?.grade?jt("Jegy módosítása (rejtett)","Change grade (hidden)","Note ändern (verdeckt)"):jt("Jegy rögzítése (rejtett)","Record grade (hidden)","Note eintragen (verdeckt)");
     show("journal-examiners",jt("Vizsgáztatók módosítása","Change examiners","Prüfende ändern"));
+    show("journal-delete",jt("Bejegyzés törlése","Delete entry","Eintrag löschen"));
+    journalUpdateDelete();
     if(rec && journalViewDate===journalToday && !journalError){
       for(const key of ["preparing","oral","done"]){
         const btn=document.createElement("button");btn.type="button";btn.textContent=journalStatusText(key);btn.disabled=rec.status===key||(key==="done"&&!canFinishDraw(rec));
@@ -1474,6 +1477,41 @@
     if (record) record.updated = new Date().toISOString();
     return journalPersist();
   }
+
+  function journalUpdateDelete() {
+    const exists = journalDay.records[journalViewNumber] || journalDay.names[journalViewNumber];
+    byId("journal-delete").hidden = journalViewDate !== journalToday || !!journalError || !exists;
+  }
+
+  function journalDeleteEntry() {
+    const number = journalViewNumber;
+    if (journalViewDate !== journalToday || !journalCheck() ||
+      (!journalDay.records[number] && !journalDay.names[number])) return;
+    if (!confirm(jt(
+      `Végleg törlöd a(z) ${number}. vizsgázó bejegyzését? A név, a húzások és a jegy is törlődik.`,
+      `Permanently delete entry ${number}? Its name, draws and grade will be deleted.`,
+      `Eintrag ${number} endgültig löschen? Name, gezogene Themen und Note werden gelöscht.`
+    )) || !journalCheck()) return;
+
+    const active = journalActive;
+    const savedActive = journalDay.active;
+    const removed = [journalDay.records,journalDay.names,journalDay.examinerDrafts].map(entries=>[entries,entries[number]]);
+    for (const [entries] of removed) delete entries[number];
+    if (journalActive === null) journalActive = number;
+    if (!journalPersist()) {
+      for (const [entries,value] of removed) if (value !== undefined) entries[number] = value;
+      journalActive = active;
+      journalDay.active = savedActive;
+      return;
+    }
+
+    if (active === number || active === null) reset();
+    else render();
+    journalRenderDialog();
+    byId("journal-grid").children[number-1].focus({preventScroll:true});
+  }
+
+  byId("journal-delete").addEventListener("click",journalDeleteEntry);
   byId("journal-name").addEventListener("input",e=>journalSaveName(journalActive,e.target.value));
   byId("journal-edit-name").addEventListener("input",e=>{
     if(journalViewDate!==journalToday)return;
@@ -1481,6 +1519,7 @@
       const btn=byId("journal-grid").children[journalViewNumber-1],rec=journalDay.records[journalViewNumber];
       btn.textContent=journalViewNumber+". · "+(journalDay.names[journalViewNumber]?journalDay.names[journalViewNumber]+" · ":"")+journalStatusText(rec?.status||"empty");
       journalUpdateExport(journalDay);
+      journalUpdateDelete();
       if(journalViewNumber===journalActive)byId("journal-name").value=journalDay.names[journalActive]||"";
     }
   });

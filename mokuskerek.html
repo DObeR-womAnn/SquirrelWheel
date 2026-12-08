@@ -245,7 +245,7 @@
     <label for="journal-number" id="journal-number-label">Vizsgázó</label>
     <select id="journal-number" aria-labelledby="journal-number-label"></select>
     <span id="active-exam-room" hidden></span>
-    <label for="journal-name" id="journal-name-label">Hallgató neve (opcionális)</label><input id="journal-name" maxlength="160" autocomplete="off" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><button id="journal-open" type="button">📋 Vizsganapló</button>
+    <label for="journal-neptun" id="journal-neptun-label">Neptun-kód (opcionális)</label><input id="journal-neptun" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><button id="journal-open" type="button">📋 Vizsganapló</button>
     <span id="journal-count" aria-live="polite" hidden></span>
   </div>
   <dialog id="examiner-dialog" aria-labelledby="examiner-title">
@@ -319,7 +319,7 @@
     </div>
     <p id="journal-export-status" role="status" hidden></p>
     <div id="journal-grid" class="journal-grid"></div>
-    <div class="journal-tools" style="margin-top:.8rem"><label for="journal-edit-name" id="journal-edit-name-label">Hallgató neve</label><input id="journal-edit-name" type="text" maxlength="160" autocomplete="off"></div><div id="journal-detail" aria-live="polite"></div>
+    <div class="journal-tools" style="margin-top:.8rem"><label for="journal-edit-neptun" id="journal-edit-neptun-label">Neptun-kód</label><input id="journal-edit-neptun" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><div id="journal-detail" aria-live="polite"></div>
     <div id="journal-status"></div><div class="journal-tools" style="margin-top:.7rem"><button type="button" id="journal-grade">Jegy rögzítése</button><button type="button" id="journal-examiners">Vizsgáztatók módosítása</button><button type="button" id="journal-delete" hidden>Bejegyzés törlése</button></div><dialog id="grade-dialog" aria-labelledby="grade-title"><form id="grade-form"><h2 id="grade-title">Jegy rögzítése</h2><label id="grade-label" for="grade-value">Érdemjegy (1–5)</label><input id="grade-value" type="password" inputmode="numeric" pattern="[1-5]" maxlength="1" required autocomplete="off"><div class="dialog-actions"><button type="button" id="grade-cancel">Mégse</button><button type="submit" id="grade-submit">Mentés</button></div></form></dialog>
     <p id="journal-note"></p>
     <div class="dialog-actions"><button type="button" id="journal-close">Bezárás</button></div>
@@ -980,7 +980,7 @@
     }
   } catch(e) { journalError = "storage"; }
   const journalDay = journalStore.days[journalToday] ||= {active:1,records:{}};
-  journalDay.names ||= {};
+  journalDay.neptunCodes ||= {};
   const EXAMINERS = ["Belecz István","Boldogkői Zsolt","Csabai Zsolt","Kiss András","Nagy Gergely Ármin","Petkovits Tamás","Prazsák István","Tombácz Dóra","Torma Gábor"];
   journalDay.examiners ||= [];
   journalDay.examinerAll ??= false;
@@ -1150,10 +1150,10 @@
     if (journalActive===null) select.add(new Option(jt("Megtelt","Full","Voll"),"",true,true));
     else select.value=String(journalActive);
     select.disabled=!!journalError || !!selected.length || journalActive===null;
-    const nameInput=byId("journal-name");
-    show("journal-name-label",jt("Hallgató neve (opcionális)","Student name (optional)","Name des Prüflings (optional)"));
-    if(document.activeElement!==nameInput) nameInput.value=journalDay.names[journalActive]||"";
-    nameInput.disabled=!!journalError||journalActive===null;
+    const codeInput=byId("journal-neptun");
+    show("journal-neptun-label",jt("Neptun-kód (opcionális)","Neptun code (optional)","Neptun-Code (optional)"));
+    if(document.activeElement!==codeInput) codeInput.value=journalDay.neptunCodes[journalActive]||"";
+    codeInput.disabled=!!journalError||journalActive===null;
     if (journalActive===null || (activeRecord && activeRecord.status!=="preparing")) {
       byId("draw").disabled=true; byId("draw-extra").disabled=true;
       document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);
@@ -1198,15 +1198,15 @@
     grid.replaceChildren();
     for(const n of journalSlots){
       const rec=day.records[n], btn=document.createElement("button");
-      btn.type="button";btn.textContent=n+". · "+(day.names?.[n]?day.names[n]+" · ":"")+journalStatusText(rec?.status||"empty");
+      btn.type="button";btn.textContent=n+". · "+(day.neptunCodes?.[n]?day.neptunCodes[n]+" · ":"")+journalStatusText(rec?.status||"empty");
       btn.dataset.state=rec?.status||"empty";btn.setAttribute("aria-pressed",String(n===journalViewNumber));
       btn.addEventListener("click",()=>{journalViewNumber=n;journalRenderDialog();});
       grid.append(btn);
     }
     const rec=day.records[journalViewNumber];
     show("journal-detail",journalDetail(rec));
-    show("journal-edit-name-label",jt("Hallgató neve","Student name","Name des Prüflings"));
-    const edit=byId("journal-edit-name");edit.value=day.names?.[journalViewNumber]||"";edit.disabled=journalViewDate!==journalToday||!!journalError;
+    show("journal-edit-neptun-label",jt("Neptun-kód","Neptun code","Neptun-Code"));
+    const edit=byId("journal-edit-neptun");edit.value=day.neptunCodes?.[journalViewNumber]||"";edit.disabled=journalViewDate!==journalToday||!!journalError;
     const status=byId("journal-status");status.replaceChildren();
     const editable=!!rec && journalViewDate===journalToday && !journalError;
     byId("journal-grade").hidden=!editable||rec.status!=="done";byId("journal-examiners").hidden=!editable;
@@ -1225,7 +1225,7 @@
   }
 
   function journalUpdateExport(day) {
-    const empty = !Object.keys(day.records).length && !Object.values(day.names || {}).some(Boolean);
+    const empty = !Object.keys(day.records).length && !Object.values(day.neptunCodes || {}).some(Boolean) && !Object.values(day.names || {}).some(Boolean);
     byId("journal-export").disabled = empty;
     byId("journal-export-status").hidden = !empty;
     show("journal-export-status", empty ? jt(
@@ -1250,9 +1250,11 @@
   }
 
   const journalHeaders = {
-    de:["Prüfungstag","Nummer","Name des Prüflings","Semester","Prüfungssprache","Zeitpunkt der Ziehung","Status","Pflichtthema 1 (Ungarisch)","Pflichtthema 1 (Englisch)","Pflichtthema 2 (Ungarisch)","Pflichtthema 2 (Englisch)","Zusatzthema (Ungarisch)","Zusatzthema (Englisch)","Ziehung und Tauschverlauf","Note","Prüfende Person 1","Prüfende Person 2","Prüfungsfach","Pflichtthema 1 (Deutsch)","Pflichtthema 2 (Deutsch)","Prüfungsraum","Prüfungs-ID","Aktualisiert (UTC)","Rigorosum, Semester II – Thema 1","Rigorosum, Semester II – Thema 2"],
-    hu:["Vizsganap","Vizsgázó sorszáma","Hallgató neve","Félév","Vizsga nyelve","Húzás időpontja","Állapot","1. kötelező tétel (magyar)","1. kötelező tétel (angol)","2. kötelező tétel (magyar)","2. kötelező tétel (angol)","Extra tétel (magyar)","Extra tétel (angol)","Húzás és cserék előzményei","Érdemjegy","1. vizsgáztató","2. vizsgáztató","Tárgy","1. kötelező tétel (német)","2. kötelező tétel (német)","Vizsgaterem","Vizsgaazonosító","Frissítve (UTC)","Német szigorlat, II. félév – 1. tétel","Német szigorlat, II. félév – 2. tétel"]
+    de:["Prüfungstag","Nummer","Neptun-Code","Semester","Prüfungssprache","Zeitpunkt der Ziehung","Status","Pflichtthema 1 (Ungarisch)","Pflichtthema 1 (Englisch)","Pflichtthema 2 (Ungarisch)","Pflichtthema 2 (Englisch)","Zusatzthema (Ungarisch)","Zusatzthema (Englisch)","Ziehung und Tauschverlauf","Note","Prüfende Person 1","Prüfende Person 2","Prüfungsfach","Pflichtthema 1 (Deutsch)","Pflichtthema 2 (Deutsch)","Prüfungsraum","Prüfungs-ID","Aktualisiert (UTC)","Rigorosum, Semester II – Thema 1","Rigorosum, Semester II – Thema 2"],
+    hu:["Vizsganap","Vizsgázó sorszáma","Neptun-kód","Félév","Vizsga nyelve","Húzás időpontja","Állapot","1. kötelező tétel (magyar)","1. kötelező tétel (angol)","2. kötelező tétel (magyar)","2. kötelező tétel (angol)","Extra tétel (magyar)","Extra tétel (angol)","Húzás és cserék előzményei","Érdemjegy","1. vizsgáztató","2. vizsgáztató","Tárgy","1. kötelező tétel (német)","2. kötelező tétel (német)","Vizsgaterem","Vizsgaazonosító","Frissítve (UTC)","Német szigorlat, II. félév – 1. tétel","Német szigorlat, II. félév – 2. tétel"]
   };
+  const J_NEPTUN = 2;
+  const legacyIdentifierHeaders = {hu:"Hallgató neve", de:"Name des Prüflings"};
   const J_ROOM = 20;
   const J_ID = 21;
   const J_UPDATED = 22;
@@ -1269,7 +1271,7 @@
     const languages=de?{hu:"Ungarisch",en:"Englisch",de:"Deutsch"}:{hu:"Magyar",en:"Angol",de:"Német"};
     const column=(row,lang)=>row?.[lang]?journalTitle(row,lang):row?"":"—";
     for(const n of journalSlots){
-      const rec=day.records[n],name=day.names?.[n]||"";if(!rec&&!name)continue;
+      const rec=day.records[n],code=day.neptunCodes?.[n]||"";if(!rec&&!code&&!day.names?.[n])continue;
       const rigorosum = !!rec && isRigorosum(rec.term,rec);
       const historyLanguage=rec?.language==="de"?"de":"hu";
       const hist=(rec?.history||[]).map(e=>[
@@ -1278,7 +1280,7 @@
       ].join(" ")).join(" | ");
       const semester=rec?.term==="DE-GG"?"":(rec?.term||"").replace(/^DE-/,"");
       rows.push([
-        journalViewDate.replace(/-/g,".")+".",n,name,semester,languages[rec?.language]||"",dateTime(rec?.created),
+        journalViewDate.replace(/-/g,".")+".",n,code,semester,languages[rec?.language]||"",dateTime(rec?.created),
         states[rec?.status]||(de?"Noch keine Ziehung":"Még nem húzott"),
         ...[rec?.selected[0],rec?.selected[1],rec?.extra].flatMap(row=>[column(row,"hu"),column(row,"en")]),
         hist,rec?.grade??"",rec?.examiners?.[0]||"",rec?.examiners?.[1]||"",
@@ -1351,14 +1353,17 @@
     if (quoted) throw new Error("Unclosed CSV field");
     finishRow();
     const header = records.shift() || [];
+    const legacyIdentifier = Object.values(legacyIdentifierHeaders).includes(header[J_NEPTUN]?.trim());
     const knownHeader = [17,20,23,journalHeaders.hu.length].includes(header.length) &&
-      Object.values(journalHeaders).some(columns => header.every((name,i) => name.trim() === columns[i]));
+      Object.entries(journalHeaders).some(([lang, columns]) => header.every((name,i) =>
+        name.trim() === (i === J_NEPTUN && legacyIdentifier ? legacyIdentifierHeaders[lang] : columns[i])));
     if (!knownHeader || records.some(record => record.length !== header.length ||
       !/^\d{4}\.\d{2}\.\d{2}\.$/.test(record[0]) || !/^[1-9]\d*$/.test(record[1]))) {
       throw new Error("Unrecognized journal CSV");
     }
     return records.map(record => {
       const normalized = Array.from({length:journalHeaders.hu.length}, (_,i)=>record[i] || "");
+      if (legacyIdentifier) normalized[J_NEPTUN] = "";
       normalized[J_ROOM] = normalized[J_ROOM].trim();
       return normalized;
     });
@@ -1509,34 +1514,34 @@
     journalDay.room=room;
     if (journalPersist()) render();
   });
-  function journalSaveName(n,value){
+  const normalizeNeptun = value => value.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6);
+  function journalSaveNeptun(n,code){
     if(!journalSlots.includes(n)||!journalCheck())return false;
-    const name=value.trim().slice(0,160);
-    if ((journalDay.names[n] || "") === name) return true;
-    if(name)journalDay.names[n]=name;else delete journalDay.names[n];
+    if ((journalDay.neptunCodes[n] || "") === code) return true;
+    if(code)journalDay.neptunCodes[n]=code;else delete journalDay.neptunCodes[n];
     const record = journalDay.records[n];
     if (record) record.updated = new Date().toISOString();
     return journalPersist();
   }
 
   function journalUpdateDelete() {
-    const exists = journalDay.records[journalViewNumber] || journalDay.names[journalViewNumber];
+    const exists = journalDay.records[journalViewNumber] || journalDay.neptunCodes[journalViewNumber] || journalDay.names?.[journalViewNumber];
     byId("journal-delete").hidden = journalViewDate !== journalToday || !!journalError || !exists;
   }
 
   function journalDeleteEntry() {
     const number = journalViewNumber;
     if (journalViewDate !== journalToday || !journalCheck() ||
-      (!journalDay.records[number] && !journalDay.names[number])) return;
+      (!journalDay.records[number] && !journalDay.neptunCodes[number] && !journalDay.names?.[number])) return;
     if (!confirm(jt(
-      `Végleg törlöd a(z) ${number}. vizsgázó bejegyzését? A név, a húzások és a jegy is törlődik.`,
-      `Permanently delete entry ${number}? Its name, draws and grade will be deleted.`,
-      `Eintrag ${number} endgültig löschen? Name, gezogene Themen und Note werden gelöscht.`
+      `Végleg törlöd a(z) ${number}. vizsgázó bejegyzését? A hallgatói azonosító, a húzások és a jegy is törlődik.`,
+      `Permanently delete entry ${number}? Its student identifier, draws and grade will be deleted.`,
+      `Eintrag ${number} endgültig löschen? Kennung, gezogene Themen und Note werden gelöscht.`
     )) || !journalCheck()) return;
 
     const active = journalActive;
     const savedActive = journalDay.active;
-    const removed = [journalDay.records,journalDay.names,journalDay.examinerDrafts].map(entries=>[entries,entries[number]]);
+    const removed = [journalDay.records,journalDay.neptunCodes,journalDay.examinerDrafts, journalDay.names].filter(Boolean).map(entries=>[entries,entries[number]]);
     for (const [entries] of removed) delete entries[number];
     if (journalActive === null) journalActive = number;
     if (!journalPersist()) {
@@ -1553,15 +1558,19 @@
   }
 
   byId("journal-delete").addEventListener("click",journalDeleteEntry);
-  byId("journal-name").addEventListener("input",e=>journalSaveName(journalActive,e.target.value));
-  byId("journal-edit-name").addEventListener("input",e=>{
+  byId("journal-neptun").addEventListener("input",e=>{
+    e.target.value = normalizeNeptun(e.target.value);
+    journalSaveNeptun(journalActive,e.target.value);
+  });
+  byId("journal-edit-neptun").addEventListener("input",e=>{
     if(journalViewDate!==journalToday)return;
-    if(journalSaveName(journalViewNumber,e.target.value)){
+    e.target.value = normalizeNeptun(e.target.value);
+    if(journalSaveNeptun(journalViewNumber,e.target.value)){
       const btn=byId("journal-grid").children[journalViewNumber-1],rec=journalDay.records[journalViewNumber];
-      btn.textContent=journalViewNumber+". · "+(journalDay.names[journalViewNumber]?journalDay.names[journalViewNumber]+" · ":"")+journalStatusText(rec?.status||"empty");
+      btn.textContent=journalViewNumber+". · "+(journalDay.neptunCodes[journalViewNumber]?journalDay.neptunCodes[journalViewNumber]+" · ":"")+journalStatusText(rec?.status||"empty");
       journalUpdateExport(journalDay);
       journalUpdateDelete();
-      if(journalViewNumber===journalActive)byId("journal-name").value=journalDay.names[journalActive]||"";
+      if(journalViewNumber===journalActive)byId("journal-neptun").value=journalDay.neptunCodes[journalActive]||"";
     }
   });
   byId("journal-number").addEventListener("change",()=>{
@@ -1572,7 +1581,7 @@
   });
   byId("journal-open").addEventListener("click",()=>{
     journalCheck();journalViewDate=journalToday;
-    journalViewNumber=journalActive||journalSlots.find(n=>journalDay.records[n]||journalDay.names[n])||1;
+    journalViewNumber=journalActive||journalSlots.find(n=>journalDay.records[n]||journalDay.neptunCodes[n])||1;
     journalRenderDialog();journalDialog.showModal();
   });
   byId("journal-close").addEventListener("click",()=>journalDialog.close());

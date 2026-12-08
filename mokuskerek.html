@@ -246,6 +246,8 @@
     <select id="journal-number" aria-labelledby="journal-number-label"></select>
     <span id="active-exam-room" hidden></span>
     <label for="journal-neptun" id="journal-neptun-label">Neptun-kód (opcionális)</label><input id="journal-neptun" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><button id="journal-open" type="button">📋 Vizsganapló</button>
+    <label id="exam-student-label" for="exam-student" hidden>Hallgató a vizsgalapról</label>
+    <select id="exam-student" style="max-width:100%" hidden></select>
     <span id="exam-attempt" role="status" hidden></span>
     <span id="journal-count" aria-live="polite" hidden></span>
   </div>
@@ -325,6 +327,12 @@
       <input id="exam-history-input" type="file" accept=".csv,text/csv" multiple>
       <button id="exam-history-clear" type="button" hidden>Előzmények eltávolítása</button>
     </div>
+    <div class="journal-tools">
+      <label id="exam-roster-label" for="exam-roster-input">Vizsgalap (PDF)</label>
+      <input id="exam-roster-input" type="file" accept=".pdf,application/pdf">
+      <button id="exam-roster-clear" type="button" hidden>Vizsgalap eltávolítása</button>
+    </div>
+    <p id="exam-roster-status" role="status" hidden></p>
     <p id="exam-history-status" role="status" hidden></p>
     <p id="journal-export-status" role="status" hidden></p>
     <div id="journal-grid" class="journal-grid"></div>
@@ -1209,6 +1217,7 @@
       document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);
     } else document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=false);
     showAttempt("exam-attempt",journalDay.neptunCodes[journalActive],journalToday);
+    renderRosterSelector();
     byId("next").disabled=false;
     if (journalActive===null) byId("next").hidden=true;
     journalWarning();
@@ -1255,9 +1264,11 @@
       grid.append(btn);
     }
     const rec=day.records[journalViewNumber];
-    show("journal-detail",journalDetail(rec));
+    const student = day.roster?.[day.neptunCodes?.[journalViewNumber]];
+    show("journal-detail",[student,journalDetail(rec)].filter(Boolean).join(" · "));
     showAttempt("journal-attempt",day.neptunCodes?.[journalViewNumber],journalViewDate);
     renderHistory();
+    renderRosterImport();
     show("journal-edit-neptun-label",jt("Neptun-kód","Neptun code","Neptun-Code"));
     const edit=byId("journal-edit-neptun");edit.value=day.neptunCodes?.[journalViewNumber]||"";edit.disabled=journalViewDate!==journalToday||!!journalError;
     const status=byId("journal-status");status.replaceChildren();
@@ -1514,6 +1525,112 @@
     saveHistory(null);
   });
 
+  let rosterReadVersion = 0;
+  let rosterMessage = "";
+  function renderRosterSelector() {
+    const select = byId("exam-student"), label = byId("exam-student-label");
+    const students = Object.entries(journalDay.roster || {}).sort(([a,x],[b,y])=>
+      x.localeCompare(y,"hu") || a.localeCompare(b));
+    label.hidden = select.hidden = !students.length;
+    label.textContent = jt("Hallgató a vizsgalapról","Student from the exam sheet","Person aus der Prüfungsliste");
+    select.replaceChildren(new Option(jt("Hallgató kiválasztása","Select a student","Person auswählen"),""),
+      ...students.map(([code,name])=>new Option(name+" · "+code,code)));
+    const code = journalDay.neptunCodes[journalActive];
+    select.value = journalDay.roster?.[code] ? code : "";
+    select.disabled = journalActive===null || !!journalError;
+  }
+  function renderRosterImport() {
+    show("exam-roster-label",jt("Vizsgalap (PDF)","Exam sheet (PDF)","Prüfungsliste (PDF)"));
+    show("exam-roster-clear",jt("Vizsgalap eltávolítása","Remove exam sheet","Prüfungsliste entfernen"));
+    const count = Object.keys(journalDay.roster || {}).length;
+    byId("exam-roster-clear").hidden = !count;
+    byId("exam-roster-status").hidden = !count && !rosterMessage;
+    show("exam-roster-status",rosterMessage || jt(
+      `${count} hallgató a mai névsorban.`, `${count} students on today's roster.`, `${count} Personen auf der heutigen Liste.`
+    ));
+  }
+  function rosterPage(items, students) {
+    const text = items.filter(item=>item.str?.trim()).map(item=>({
+      value:item.str.trim(), x:item.transform[4]+item.width/2, y:item.transform[5]
+    }));
+    const heading = text.find(item=>item.value==="Vizsgázó neve (kódja)");
+    if (!heading) throw Error("Missing student column");
+    const sameLine = item=>Math.abs(item.y-heading.y)<2;
+    const ordinal = text.find(item=>sameLine(item) && item.value==="#" && item.x<heading.x);
+    const program = text.find(item=>sameLine(item) && item.value==="Képzés neve (kódja)" && item.x>heading.x);
+    if (!ordinal || !program) throw Error("Unrecognized table");
+    const left = (ordinal.x+heading.x)/2, right = (heading.x+program.x)/2;
+    const column = text.filter(item=>item.y<heading.y-5 && item.x>left && item.x<right)
+      .sort((a,b)=>b.y-a.y || a.x-b.x);
+    for (const [i,item] of column.entries()) {
+      const match = /^\(([A-Z0-9]{6})\)$/.exec(item.value);
+      if (!match) continue;
+      const lines = [];
+      let y = item.y;
+      for (let j=i-1;j>=0;j--) {
+        const part = column[j];
+        if (part.y-y>15 || !/^[\p{L}\p{M}][\p{L}\p{M} .’'\-]*$/u.test(part.value)) break;
+        lines.unshift(part.value);
+        y = part.y;
+      }
+      const code = match[1], name = lines.join(" ").replace(/\s+/g," ").normalize();
+      if (!name || (students.has(code) && students.get(code)!==name)) throw Error("Unrecognized student row");
+      students.set(code,name);
+    }
+  }
+  async function readRoster(file) {
+    const pdf = await import("./vendor/pdfjs/pdf.min.mjs");
+    pdf.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.mjs",location.href).href;
+    const task = pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false});
+    try {
+      const document = await task.promise;
+      const students = new Map();
+      for (let n=1;n<=document.numPages;n++) {
+        const page = await document.getPage(n);
+        rosterPage((await page.getTextContent()).items,students);
+      }
+      if (!students.size) throw Error("Empty roster");
+      return Object.fromEntries(students);
+    } finally { await task.destroy(); }
+  }
+  function saveRoster(roster) {
+    if (!journalCheck()) return;
+    const previous = journalDay.roster;
+    journalDay.roster = roster;
+    if (!journalPersist()) journalDay.roster = previous;
+    render();
+    if (journalDialog.open) journalRenderDialog();
+  }
+  byId("exam-roster-input").addEventListener("change",async event=>{
+    const current = ++rosterReadVersion;
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    rosterMessage = jt("Vizsgalap beolvasása…","Reading exam sheet…","Prüfungsliste wird gelesen…");
+    renderRosterImport();
+    try {
+      const roster = await readRoster(file);
+      if (current !== rosterReadVersion) return;
+      rosterMessage = "";
+      saveRoster({...journalDay.roster,...roster});
+    } catch {
+      if (current !== rosterReadVersion) return;
+      rosterMessage = jt("A PDF névsora nem olvasható. A Neptunból letöltött eredeti vizsgalapot válaszd ki.",
+        "The roster could not be read. Select the original exam sheet downloaded from Neptun.",
+        "Die Liste konnte nicht gelesen werden. Wählen Sie die aus Neptun heruntergeladene Prüfungsliste.");
+      renderRosterImport();
+    }
+  });
+  byId("exam-roster-clear").addEventListener("click",()=>{
+    rosterReadVersion++;
+    rosterMessage = "";
+    saveRoster({});
+  });
+  byId("exam-student").addEventListener("change",event=>{
+    const code = event.target.value;
+    if (journalSaveNeptun(journalActive,code)) render();
+  });
+
   const mergeDialog = byId("journal-merge-dialog");
   const mergeInput = byId("journal-merge-input");
   let mergeFiles = [], mergeReadVersion = 0, mergeResult = null;
@@ -1673,7 +1790,10 @@
   byId("journal-delete").addEventListener("click",journalDeleteEntry);
   byId("journal-neptun").addEventListener("input",e=>{
     e.target.value = normalizeNeptun(e.target.value);
-    if (journalSaveNeptun(journalActive,e.target.value)) showAttempt("exam-attempt",e.target.value,journalToday);
+    if (journalSaveNeptun(journalActive,e.target.value)) {
+      showAttempt("exam-attempt",e.target.value,journalToday);
+      byId("exam-student").value = journalDay.roster?.[e.target.value] ? e.target.value : "";
+    }
   });
   byId("journal-edit-neptun").addEventListener("input",e=>{
     if(journalViewDate!==journalToday)return;
@@ -1682,10 +1802,15 @@
       const btn=byId("journal-grid").children[journalViewNumber-1],rec=journalDay.records[journalViewNumber];
       btn.textContent=journalViewNumber+". · "+(journalDay.neptunCodes[journalViewNumber]?journalDay.neptunCodes[journalViewNumber]+" · ":"")+journalStatusText(rec?.status||"empty");
       journalUpdateExport(journalDay);
+      const student = journalDay.roster?.[e.target.value];
+      show("journal-detail",[student,journalDetail(rec)].filter(Boolean).join(" · "));
       showAttempt("journal-attempt",e.target.value,journalToday);
       showAttempt("exam-attempt",journalDay.neptunCodes[journalActive],journalToday);
       journalUpdateDelete();
-      if(journalViewNumber===journalActive)byId("journal-neptun").value=journalDay.neptunCodes[journalActive]||"";
+      if(journalViewNumber===journalActive){
+        byId("journal-neptun").value=e.target.value;
+        byId("exam-student").value=journalDay.roster?.[e.target.value] ? e.target.value : "";
+      }
     }
   });
   byId("journal-number").addEventListener("change",()=>{

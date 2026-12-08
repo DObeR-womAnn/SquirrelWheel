@@ -330,9 +330,11 @@
     <div class="journal-tools">
       <label id="exam-roster-label" for="exam-roster-input">Vizsgalap (PDF)</label>
       <input id="exam-roster-input" type="file" accept=".pdf,application/pdf">
+      <button type="button" id="exam-pdf-export" disabled>Kitöltött vizsgalap (PDF)</button>
       <button id="exam-roster-clear" type="button" hidden>Vizsgalap eltávolítása</button>
     </div>
     <p id="exam-roster-status" role="status" hidden></p>
+    <p id="exam-pdf-status" role="status"></p>
     <p id="exam-history-status" role="status" hidden></p>
     <p id="journal-export-status" role="status" hidden></p>
     <div id="journal-grid" class="journal-grid"></div>
@@ -1525,6 +1527,8 @@
     saveHistory(null);
   });
 
+  const examPdfSources = new Map();
+  let pdfExportPending = false;
   let rosterReadVersion = 0;
   let rosterMessage = "";
   function renderRosterSelector() {
@@ -1542,14 +1546,24 @@
   function renderRosterImport() {
     show("exam-roster-label",jt("Vizsgalap (PDF)","Exam sheet (PDF)","Prüfungsliste (PDF)"));
     show("exam-roster-clear",jt("Vizsgalap eltávolítása","Remove exam sheet","Prüfungsliste entfernen"));
-    const count = Object.keys(journalDay.roster || {}).length;
-    byId("exam-roster-clear").hidden = !count;
+    const source = examPdfSources.get(journalViewDate);
+    const isToday = journalViewDate === journalToday;
+    const count = Object.keys(source?.roster || (isToday ? journalDay.roster : {}) || {}).length;
+    byId("exam-roster-input").disabled = pdfExportPending;
+    show("exam-pdf-export",jt("Kitöltött vizsgalap (PDF)","Completed exam sheet (PDF)","Ausgefüllte Prüfungsliste (PDF)"));
+    byId("exam-pdf-export").disabled = !source || pdfExportPending;
+    if (!source) show("exam-pdf-status",count ? jt(
+      "A kitöltött PDF letöltéséhez válaszd ki újra az eredeti vizsgalapot.",
+      "Select the original exam sheet again to download a completed copy.",
+      "Für den Download der ausgefüllten Liste bitte die ursprüngliche PDF erneut auswählen."
+    ) : "");
+    byId("exam-roster-clear").hidden = !count || !isToday;
     byId("exam-roster-status").hidden = !count && !rosterMessage;
     show("exam-roster-status",rosterMessage || jt(
       `${count} hallgató a mai névsorban.`, `${count} students on today's roster.`, `${count} Personen auf der heutigen Liste.`
     ));
   }
-  function rosterPage(items, students) {
+  function rosterPage(items, students, rows, pageIndex) {
     const text = items.filter(item=>item.str?.trim()).map(item=>({
       value:item.str.trim(), x:item.transform[4]+item.width/2, y:item.transform[5]
     }));
@@ -1562,6 +1576,10 @@
     const left = (ordinal.x+heading.x)/2, right = (heading.x+program.x)/2;
     const column = text.filter(item=>item.y<heading.y-5 && item.x>left && item.x<right)
       .sort((a,b)=>b.y-a.y || a.x-b.x);
+    const resultHeading = text.find(item=>item.value==="eredménye" && Math.abs(item.y-heading.y)<9);
+    const rowNumbers = text.filter(item=>item.y<heading.y-10 &&
+      Math.abs(item.x-ordinal.x)<9 && /^\d+$/.test(item.value));
+    const usedRows = new Set();
     for (const [i,item] of column.entries()) {
       const match = /^\(([A-Z0-9]{6})\)$/.exec(item.value);
       if (!match) continue;
@@ -1576,21 +1594,31 @@
       const code = match[1], name = lines.join(" ").replace(/\s+/g," ").normalize();
       if (!name || (students.has(code) && students.get(code)!==name)) throw Error("Unrecognized student row");
       students.set(code,name);
+      if (!resultHeading) continue;
+      const candidates = rowNumbers.filter(row=>Math.abs(row.y-item.y)<=18)
+        .sort((a,b)=>Math.abs(a.y-item.y)-Math.abs(b.y-item.y));
+      const row = candidates[0];
+      if (!row || usedRows.has(row)) continue;
+      usedRows.add(row);
+      const x = resultHeading.x, rowY = row.y+2.7;
+      const occupied = text.some(entry=>Math.abs(entry.x-x)<29 && Math.abs(entry.y-rowY)<17);
+      rows.push({code,pageIndex,x,y:rowY,occupied});
     }
   }
   async function readRoster(file) {
     const pdf = await import("./vendor/pdfjs/pdf.min.mjs");
     pdf.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs/pdf.worker.min.mjs",location.href).href;
-    const task = pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,useWasm:false});
+    const bytes = await file.arrayBuffer();
+    const task = pdf.getDocument({data:new Uint8Array(bytes.slice(0)),isEvalSupported:false,useWasm:false});
     try {
       const document = await task.promise;
-      const students = new Map();
+      const students = new Map(), rows = [];
       for (let n=1;n<=document.numPages;n++) {
         const page = await document.getPage(n);
-        rosterPage((await page.getTextContent()).items,students);
+        rosterPage((await page.getTextContent()).items,students,rows,n-1);
       }
       if (!students.size) throw Error("Empty roster");
-      return Object.fromEntries(students);
+      return {bytes,rows,roster:Object.fromEntries(students),fileName:file.name};
     } finally { await task.destroy(); }
   }
   function saveRoster(roster) {
@@ -1606,13 +1634,17 @@
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    const date = journalViewDate;
     rosterMessage = jt("Vizsgalap beolvasása…","Reading exam sheet…","Prüfungsliste wird gelesen…");
     renderRosterImport();
     try {
-      const roster = await readRoster(file);
+      const source = await readRoster(file);
       if (current !== rosterReadVersion) return;
       rosterMessage = "";
-      saveRoster({...journalDay.roster,...roster});
+      examPdfSources.set(date,source);
+      show("exam-pdf-status","");
+      if (date === journalToday) saveRoster({...journalDay.roster,...source.roster});
+      else renderRosterImport();
     } catch {
       if (current !== rosterReadVersion) return;
       rosterMessage = jt("A PDF névsora nem olvasható. A Neptunból letöltött eredeti vizsgalapot válaszd ki.",
@@ -1624,11 +1656,104 @@
   byId("exam-roster-clear").addEventListener("click",()=>{
     rosterReadVersion++;
     rosterMessage = "";
+    examPdfSources.delete(journalToday);
+    show("exam-pdf-status","");
     saveRoster({});
   });
   byId("exam-student").addEventListener("change",event=>{
     const code = event.target.value;
     if (journalSaveNeptun(journalActive,code)) render();
+  });
+
+  function pdfResults(day, source) {
+    const records = new Map(), ambiguous = new Set(), seen = new Set();
+    for (const [number, record] of Object.entries(day.records)) {
+      const code = day.neptunCodes?.[number];
+      if (!code || !Number.isInteger(record.grade) || record.grade<1 || record.grade>5 || record.status!=="done") continue;
+      if (records.has(code)) ambiguous.add(code);
+      records.set(code,record);
+    }
+    for (const row of source.rows) {
+      if (seen.has(row.code)) ambiguous.add(row.code);
+      seen.add(row.code);
+    }
+    const placements = [];
+    let skipped = 0;
+    for (const row of source.rows) {
+      const record = records.get(row.code);
+      if (!record) continue;
+      if (row.occupied || ambiguous.has(row.code)) skipped++;
+      else placements.push({row,record});
+    }
+    for (const code of records.keys()) if (source.roster[code] && !seen.has(code)) skipped++;
+    return {placements,skipped};
+  }
+  async function examinerStamp(pdf, record) {
+    const names = (record.examiners || []).filter(Boolean);
+    if (record.chair) names.push("Elnök: " + record.chair);
+    if (!names.length) return null;
+    const scale=4, width=59, lineHeight=8, height=names.length*lineHeight;
+    const canvas=document.createElement("canvas");
+    canvas.width=width*scale;
+    canvas.height=height*scale;
+    const context=canvas.getContext("2d");
+    context.scale(scale,scale);
+    context.fillStyle="#151515";
+    context.textAlign="center";
+    context.textBaseline="middle";
+    for (const [index,name] of names.entries()) {
+      context.font="7px Arial, sans-serif";
+      const size=Math.min(7,7*width/context.measureText(name).width);
+      context.font=size+"px Arial, sans-serif";
+      context.fillText(name,width/2,(index+.5)*lineHeight);
+    }
+    return {image:await pdf.embedPng(canvas.toDataURL("image/png")),width,height};
+  }
+  byId("exam-pdf-export").addEventListener("click",async()=>{
+    const source=examPdfSources.get(journalViewDate);
+    if (!source || pdfExportPending) return;
+    const {placements,skipped}=pdfResults(journalStore.days[journalViewDate],source);
+    const report=message=>show("exam-pdf-status",message);
+    if (!placements.length) {
+      report(skipped ? jt("A megfelelő sorok már ki vannak töltve, vagy nem párosíthatók egyértelműen.",
+        "Matching rows are already filled or cannot be matched uniquely.",
+        "Passende Zeilen sind bereits ausgefüllt oder nicht eindeutig zuordenbar.") :
+        jt("Ehhez a vizsgalaphoz a kiválasztott vizsganapon nincs lezárt, jeggyel ellátott vizsga.",
+          "There are no graded exams for this sheet on the selected date.",
+          "Für diese Liste gibt es am gewählten Datum keine abgeschlossenen Prüfungen mit Note."));
+      return;
+    }
+    pdfExportPending=true;
+    renderRosterImport();
+    try {
+      const {PDFDocument}=await import("./vendor/pdf-lib/pdf-lib.mjs");
+      const pdf=await PDFDocument.load(source.bytes,{updateMetadata:false});
+      for (const {row,record} of placements) {
+        const page=pdf.getPage(row.pageIndex);
+        const stamp=await examinerStamp(pdf,record);
+        page.drawText(String(record.grade),{x:row.x-3,y:row.y+(stamp ? 8 : -4),size:11});
+        if (stamp) page.drawImage(stamp.image,{x:row.x-stamp.width/2,y:row.y+5-stamp.height,
+          width:stamp.width,height:stamp.height});
+      }
+      const url=URL.createObjectURL(new Blob([await pdf.save()],{type:"application/pdf"}));
+      const link=document.createElement("a");
+      link.href=url;
+      link.download=source.fileName.replace(/\.pdf$/i,"")+"-kitoltve.pdf";
+      journalDialog.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      report(jt(
+        `${placements.length} kitöltött sor${skipped ? ` · ${skipped} kihagyva (már kitöltött vagy nem azonosítható sor)` : ""}.`,
+        `${placements.length} rows filled · ${skipped} skipped.`,
+        `${placements.length} Zeilen ausgefüllt · ${skipped} übersprungen.`
+      ));
+    } catch {
+      report(jt("A kitöltött PDF létrehozása nem sikerült.","Could not create the completed PDF.","Die ausgefüllte PDF konnte nicht erstellt werden."));
+    } finally {
+      pdfExportPending=false;
+      renderRosterImport();
+    }
   });
 
   const mergeDialog = byId("journal-merge-dialog");
@@ -1826,7 +1951,7 @@
   });
   byId("journal-close").addEventListener("click",()=>journalDialog.close());
   byId("journal-date").addEventListener("change",()=>{
-    journalViewDate=byId("journal-date").value;journalViewNumber=journalSlots.find(n=>journalStore.days[journalViewDate].records[n])||1;journalRenderDialog();
+    show("exam-pdf-status","");journalViewDate=byId("journal-date").value;journalViewNumber=journalSlots.find(n=>journalStore.days[journalViewDate].records[n])||1;journalRenderDialog();
   });
   byId("journal-export").addEventListener("click",journalExport);
   window.addEventListener("storage",e=>{if(e.key===JOURNAL_KEY||e.key===null){journalCheck();render();if(journalDialog.open)journalRenderDialog();}});

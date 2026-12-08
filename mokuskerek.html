@@ -246,15 +246,18 @@
     <select id="journal-number" aria-labelledby="journal-number-label"></select>
     <span id="active-exam-room" hidden></span>
     <label for="journal-neptun" id="journal-neptun-label">Neptun-kód (opcionális)</label><input id="journal-neptun" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:100%;width:220px;padding:.5rem" type="text"><button type="button" id="examiner-open" title="Vizsgáztatók" aria-label="Vizsgáztatók">♙</button><button id="journal-open" type="button">📋 Vizsganapló</button>
+    <span id="exam-attempt" role="status" hidden></span>
     <span id="journal-count" aria-live="polite" hidden></span>
   </div>
   <dialog id="examiner-dialog" aria-labelledby="examiner-title">
     <h2 id="examiner-title">Vizsgáztatók</h2>
     <div id="examiner-controls" style="display:flex;gap:.7rem;flex-direction:column;align-items:stretch">
       <label id="examiner-one-label" for="examiner-one">1. vizsgáztató</label>
-      <select id="examiner-one" required></select>
+      <select id="examiner-one"></select>
       <label id="examiner-two-label" for="examiner-two">2. vizsgáztató</label>
-      <select id="examiner-two" required></select>
+      <select id="examiner-two"></select>
+      <label id="examiner-chair-label" for="examiner-chair">Elnök</label>
+      <select id="examiner-chair"></select>
       <label id="examiner-all-control" style="display:inline-flex;align-items:center;gap:.35rem">
         <input type="checkbox" id="examiner-all"><span id="examiner-all-label">Alkalmazás az aznapi összes vizsgázóra</span>
       </label>
@@ -317,9 +320,15 @@
       <button type="button" id="journal-export" aria-describedby="journal-export-status">Excel (CSV)</button>
       <button type="button" id="journal-merge-open">Naplók egyesítése</button>
     </div>
+    <div class="journal-tools">
+      <label id="exam-history-label" for="exam-history-input">Korábbi vizsganaplók (CSV)</label>
+      <input id="exam-history-input" type="file" accept=".csv,text/csv" multiple>
+      <button id="exam-history-clear" type="button" hidden>Előzmények eltávolítása</button>
+    </div>
+    <p id="exam-history-status" role="status" hidden></p>
     <p id="journal-export-status" role="status" hidden></p>
     <div id="journal-grid" class="journal-grid"></div>
-    <div class="journal-tools" style="margin-top:.8rem"><label for="journal-edit-neptun" id="journal-edit-neptun-label">Neptun-kód</label><input id="journal-edit-neptun" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><div id="journal-detail" aria-live="polite"></div>
+    <div class="journal-tools" style="margin-top:.8rem"><label for="journal-edit-neptun" id="journal-edit-neptun-label">Neptun-kód</label><input id="journal-edit-neptun" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false"></div><p id="journal-attempt" role="status" hidden></p><div id="journal-detail" aria-live="polite"></div>
     <div id="journal-status"></div><div class="journal-tools" style="margin-top:.7rem"><button type="button" id="journal-grade">Jegy rögzítése</button><button type="button" id="journal-examiners">Vizsgáztatók módosítása</button><button type="button" id="journal-delete" hidden>Bejegyzés törlése</button></div><dialog id="grade-dialog" aria-labelledby="grade-title"><form id="grade-form"><h2 id="grade-title">Jegy rögzítése</h2><label id="grade-label" for="grade-value">Érdemjegy (1–5)</label><input id="grade-value" type="password" inputmode="numeric" pattern="[1-5]" maxlength="1" required autocomplete="off"><div class="dialog-actions"><button type="button" id="grade-cancel">Mégse</button><button type="submit" id="grade-submit">Mentés</button></div></form></dialog>
     <p id="journal-note"></p>
     <div class="dialog-actions"><button type="button" id="journal-close">Bezárás</button></div>
@@ -986,23 +995,61 @@
   journalDay.examinerAll ??= false;
   journalDay.examinerDrafts ||= {};
   const validPair = p => Array.isArray(p) && p.length===2 && p[0]!==p[1] && p.every(x=>EXAMINERS.includes(x));
+  const examinerFields = ["examiner-one","examiner-two","examiner-chair"];
+  const distinctExaminers = values => {
+    const chosen = values.filter(Boolean);
+    return new Set(chosen).size === chosen.length && chosen.every(value=>EXAMINERS.includes(value));
+  };
   let examinerEdit = null;
+  let historyReadVersion = 0;
+  let historyError = "";
+  function previousAttempts(code, date) {
+    if (!/^[A-Z0-9]{6}$/.test(code || "")) return 0;
+    const completed = new Set((journalStore.examHistory || [])
+      .filter(entry=>entry.code===code && entry.date<date).map(entry=>entry.key));
+    for (const [dayDate,day] of Object.entries(journalStore.days)) {
+      if (dayDate >= date) continue;
+      for (const [number,record] of Object.entries(day.records)) {
+        if (day.neptunCodes?.[number]===code && record.status==="done") {
+          completed.add(historyKey(record.id, dayDate, number, record.room, code));
+        }
+      }
+    }
+    return completed.size;
+  }
+  function showAttempt(id, code, date) {
+    const attempt = previousAttempts(code,date) + 1;
+    const status = byId(id);
+    status.hidden = attempt < 2;
+    status.textContent = attempt < 2 ? "" : attempt >= 4 ? jt(
+      `${attempt}. vizsga · elnök szükséges`, `Attempt ${attempt} · chair required`, `${attempt}. Versuch · Vorsitz erforderlich`
+    ) : jt(`${attempt}. vizsga`, `Attempt ${attempt}`, `${attempt}. Versuch`);
+  }
+  function panelReady(number, record) {
+    if (previousAttempts(journalDay.neptunCodes[number],journalToday) < 3) return true;
+    const pair = record.examiners || [];
+    if (validPair(pair) && EXAMINERS.includes(record.chair) && !pair.includes(record.chair)) return true;
+    alert(jt("A negyedik vizsgától két vizsgáztatót és egy külön elnököt kell választani.",
+      "From the fourth attempt, select two examiners and a different chair.",
+      "Ab dem vierten Versuch sind zwei Prüfende und ein gesonderter Vorsitz erforderlich."));
+    return false;
+  }
   function examinerPair(){return journalDay.records[journalActive]?.examiners || (journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []));}
   function renderExaminers() {
     const pair = examinerEdit?.pair ?? examinerPair();
-    for (const [i,id] of ["examiner-one","examiner-two"].entries()) {
+    const chair = examinerEdit?.chair ?? journalDay.chairDrafts?.[journalActive] ?? "";
+    const panel = [pair[0],pair[1],chair];
+    for (const [i,id] of examinerFields.entries()) {
       const el = byId(id);
-      el.replaceChildren(new Option(jt("Válassz oktatót","Select an examiner","Prüfende Person auswählen"),""), ...EXAMINERS.map(n=>new Option(n,n)));
-      el.value = pair[i] || "";
-      if (!examinerEdit) {
-        for (const opt of el.options) if (opt.value && opt.value === pair[1-i]) opt.disabled = true;
-      }
+      el.replaceChildren(new Option(jt("—","—","—"),""), ...EXAMINERS.map(n=>new Option(n,n)));
+      el.value = panel[i] || "";
+      for (const opt of el.options) if (opt.value && panel.some((name,j)=>j!==i && name===opt.value)) opt.disabled = true;
       el.disabled = !!journalError || (!examinerEdit && (journalActive === null || !!journalDay.records[journalActive]));
-      show(id + "-label", jt(`${i+1}. vizsgáztató`, `Examiner ${i+1}`, `Prüfende Person ${i+1}`));
+      show(id + "-label", i === 2 ? jt("Elnök","Chair","Vorsitz") : jt(`${i+1}. vizsgáztató`, `Examiner ${i+1}`, `Prüfende Person ${i+1}`));
     }
     const cb = byId("examiner-all");
     cb.checked = journalDay.examinerAll;
-    cb.disabled = !!examinerEdit || !!journalError || journalActive === null || (!journalDay.examinerAll && !validPair(pair));
+    cb.disabled = !!examinerEdit || !!journalError || journalActive === null || (!journalDay.examinerAll && !pair.some(Boolean));
     byId("examiner-all-control").hidden = !!examinerEdit;
     show("examiner-all-label",jt("Alkalmazás az aznapi összes vizsgázóra","Apply to all examinees today","Für alle heute geprüften Personen übernehmen"));
     show("examiner-title", examinerEdit ? jt(
@@ -1013,19 +1060,23 @@
     byId("examiner-cancel").hidden = !examinerEdit;
     show("examiner-cancel",jt("Mégse","Cancel","Abbrechen"));
     show("examiner-close",examinerEdit ? jt("Mentés","Save","Speichern") : jt("Kész","Done","Fertig"));
-    byId("examiner-close").disabled = !!journalError || (!!examinerEdit && !validPair(pair));
+    byId("examiner-close").disabled = !!journalError || !distinctExaminers(panel);
   }
   function saveExaminers() {
     if (!journalCheck()) return;
-    const pair = [byId("examiner-one").value,byId("examiner-two").value];
+    const [one,two,chair] = examinerFields.map(id=>byId(id).value);
+    const pair = [one,two];
+    if (!distinctExaminers([...pair,chair])) return;
     if (examinerEdit) {
       examinerEdit.pair = pair;
-      byId("examiner-close").disabled = !validPair(pair);
+      examinerEdit.chair = chair;
+      renderExaminers();
       return;
     }
     if (journalActive === null || journalDay.records[journalActive]) return;
     journalDay.examinerDrafts[journalActive] = pair;
     if (journalDay.examinerAll) journalDay.examiners = pair;
+    (journalDay.chairDrafts ||= {})[journalActive] = chair;
     journalPersist();
     render();
   }
@@ -1039,7 +1090,6 @@
     done:jt("Végzett","Finished","Abgeschlossen"), empty:jt("Üres","Empty","Frei")
   }[status] || status);
   const journalTitle = (row, lang=language) => row ? topicLabel(row) + " · " + topicText(row,lang) : "—";
-  const twoExaminers = () => jt("Két különböző oktatót válassz!","Choose two different examiners!","Wählen Sie zwei verschiedene prüfende Personen aus.");
   function journalWarning() {
     const msg = journalError === "date" ? jt("Új vizsganap kezdődött. Frissítsd az oldalt.","A new exam day has started. Reload this page.","Ein neuer Prüfungstag hat begonnen. Laden Sie die Seite neu.") :
       journalError === "changed" ? jt("A napló másik ablakban változott. Frissítsd az oldalt; csak egy tételhúzó ablakot használj.","The journal changed in another tab. Reload and use only one draw window.","Das Prüfungsprotokoll wurde in einem anderen Tab geändert. Laden Sie die Seite neu und verwenden Sie nur einen Tab.") :
@@ -1073,7 +1123,7 @@
     } catch(e) { journalError="storage"; journalWarning(); return false; }
   }
   function journalCanDraw() {
-    return journalCheck() && validPair(examinerPair()) && journalActive !== null && (!journalDay.records[journalActive] || journalDay.records[journalActive].status==="preparing");
+    return journalCheck() && journalActive !== null && (!journalDay.records[journalActive] || journalDay.records[journalActive].status==="preparing");
   }
   function journalRecord(action, details) {
     const rec = journalDay.records[journalActive] ||= {
@@ -1082,7 +1132,8 @@
       id:Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,"0")).join(""),
       rigorosum:term === "DE-II"
     };
-    if(!validPair(rec.examiners))rec.examiners=[...(journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []))];
+    rec.chair ??= journalDay.chairDrafts?.[journalActive] || "";
+    rec.examiners ??=[...(journalDay.examinerAll ? journalDay.examiners : (journalDay.examinerDrafts[journalActive] || []))];
     const storedSeen = rec.rigorosum ? ["DE-I","DE-II"].flatMap(pool=>
       banks[pool].core.filter(row=>seen.has(row)).map(row=>[pool,row.id])) : [...seen].map(row=>row.id);
     Object.assign(rec,{term,language,selected:[...selected],extra,swapAllowance,swapped:[...swapped],seen:storedSeen,updated:new Date().toISOString()});
@@ -1132,8 +1183,7 @@
     byId("settings-open").title = settings;
     byId("settings-open").setAttribute("aria-label",settings);
     const examiners = jt("Vizsgáztatók","Examiners","Prüfende");
-    const pairReady=validPair(examinerPair());
-    const examinerButton=byId("examiner-open");examinerButton.textContent=pairReady?"♙":"♙ "+jt("Vizsgáztatók kiválasztása","Select examiners","Prüfende auswählen");
+    const examinerButton=byId("examiner-open");
     examinerButton.title=examiners; examinerButton.setAttribute("aria-label",examiners);
     examinerButton.disabled=journalActive===null||!!journalError;
     const finish=byId("finish-current");finish.hidden=!activeRecord||activeRecord.status==="done";finish.disabled=!!journalError||!canFinishDraw(activeRecord);finish.textContent=jt("Vizsga lezárása","Finish exam","Prüfung abschließen");
@@ -1158,7 +1208,7 @@
       byId("draw").disabled=true; byId("draw-extra").disabled=true;
       document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);
     } else document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=false);
-    if(!validPair(examinerPair())){byId("draw").disabled=true;byId("draw-extra").disabled=true;document.querySelectorAll("[data-swap]").forEach(b=>b.disabled=true);}
+    showAttempt("exam-attempt",journalDay.neptunCodes[journalActive],journalToday);
     byId("next").disabled=false;
     if (journalActive===null) byId("next").hidden=true;
     journalWarning();
@@ -1170,7 +1220,8 @@
     const course = isGermanCourse(rec.term) ? germanCourses[rec.term] + (rigorosum ? " · Rigorosum" : "") : rec.term + ".";
     const lines=[jt("Vizsgázó","Examinee","Prüfling")+" "+rec.number+" · "+course+" · "+rec.language.toUpperCase()+" · "+time+" · "+journalStatusText(rec.status)];
     if (rec.room) lines.push(jt("Vizsgaterem","Exam room","Prüfungsraum") + " · " + rec.room);
-    if (validPair(rec.examiners)) lines.push(jt("Vizsgáztatók","Examiners","Prüfende") + " · " + rec.examiners.join(" · "));
+    if (rec.examiners?.some(Boolean)) lines.push(jt("Vizsgáztatók","Examiners","Prüfende") + " · " + rec.examiners.filter(Boolean).join(" · "));
+    if (rec.chair) lines.push(jt("Elnök","Chair","Vorsitz") + " · " + rec.chair);
     for(let i=0;i<requiredTopics(rigorosum);i++) {
       const slot = rigorosum ? rigorosumSlot(i) : jt("Kötelező","Required","Pflichtthema") + " " + (i+1);
       lines.push(slot + ": " + journalTitle(rec.selected[i]));
@@ -1205,6 +1256,8 @@
     }
     const rec=day.records[journalViewNumber];
     show("journal-detail",journalDetail(rec));
+    showAttempt("journal-attempt",day.neptunCodes?.[journalViewNumber],journalViewDate);
+    renderHistory();
     show("journal-edit-neptun-label",jt("Neptun-kód","Neptun code","Neptun-Code"));
     const edit=byId("journal-edit-neptun");edit.value=day.neptunCodes?.[journalViewNumber]||"";edit.disabled=journalViewDate!==journalToday||!!journalError;
     const status=byId("journal-status");status.replaceChildren();
@@ -1217,7 +1270,7 @@
     if(rec && journalViewDate===journalToday && !journalError){
       for(const key of ["preparing","oral","done"]){
         const btn=document.createElement("button");btn.type="button";btn.textContent=journalStatusText(key);btn.disabled=rec.status===key||(key==="done"&&!canFinishDraw(rec));
-        btn.addEventListener("click",()=>{if(!journalCheck()) return;if(key==="done"){if(!validPair(rec.examiners)){alert(twoExaminers());return;}openFinish(journalViewNumber);return;}rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
+        btn.addEventListener("click",()=>{if(!journalCheck()) return;if(key==="done"){openFinish(journalViewNumber);return;}rec.status=key;rec.updated=new Date().toISOString();journalPersist();render();journalRenderDialog();});
         status.append(btn);
       }
     }
@@ -1236,9 +1289,9 @@
   }
 
   function journalExportFileName(day, date) {
-    const recordedPairs = Object.values(day.records).map(record => record.examiners).filter(validPair);
+    const recordedPairs = Object.values(day.records).map(record => record.examiners?.filter(Boolean)).filter(pair=>pair?.length);
     const pairs = recordedPairs.length ? recordedPairs :
-      [day.examiners, ...Object.values(day.examinerDrafts || {})].filter(validPair);
+      [day.examiners, ...Object.values(day.examinerDrafts || {})].map(pair=>pair?.filter(Boolean)).filter(pair=>pair?.length);
     const first = pairs[0];
     const parts = ["squirrel", "vizsganapló"];
     if (pairs.some(pair => pair.some(name => !first.includes(name)))) {
@@ -1250,8 +1303,8 @@
   }
 
   const journalHeaders = {
-    de:["Prüfungstag","Nummer","Neptun-Code","Semester","Prüfungssprache","Zeitpunkt der Ziehung","Status","Pflichtthema 1 (Ungarisch)","Pflichtthema 1 (Englisch)","Pflichtthema 2 (Ungarisch)","Pflichtthema 2 (Englisch)","Zusatzthema (Ungarisch)","Zusatzthema (Englisch)","Ziehung und Tauschverlauf","Note","Prüfende Person 1","Prüfende Person 2","Prüfungsfach","Pflichtthema 1 (Deutsch)","Pflichtthema 2 (Deutsch)","Prüfungsraum","Prüfungs-ID","Aktualisiert (UTC)","Rigorosum, Semester II – Thema 1","Rigorosum, Semester II – Thema 2"],
-    hu:["Vizsganap","Vizsgázó sorszáma","Neptun-kód","Félév","Vizsga nyelve","Húzás időpontja","Állapot","1. kötelező tétel (magyar)","1. kötelező tétel (angol)","2. kötelező tétel (magyar)","2. kötelező tétel (angol)","Extra tétel (magyar)","Extra tétel (angol)","Húzás és cserék előzményei","Érdemjegy","1. vizsgáztató","2. vizsgáztató","Tárgy","1. kötelező tétel (német)","2. kötelező tétel (német)","Vizsgaterem","Vizsgaazonosító","Frissítve (UTC)","Német szigorlat, II. félév – 1. tétel","Német szigorlat, II. félév – 2. tétel"]
+    de:["Prüfungstag","Nummer","Neptun-Code","Semester","Prüfungssprache","Zeitpunkt der Ziehung","Status","Pflichtthema 1 (Ungarisch)","Pflichtthema 1 (Englisch)","Pflichtthema 2 (Ungarisch)","Pflichtthema 2 (Englisch)","Zusatzthema (Ungarisch)","Zusatzthema (Englisch)","Ziehung und Tauschverlauf","Note","Prüfende Person 1","Prüfende Person 2","Prüfungsfach","Pflichtthema 1 (Deutsch)","Pflichtthema 2 (Deutsch)","Prüfungsraum","Prüfungs-ID","Aktualisiert (UTC)","Rigorosum, Semester II – Thema 1","Rigorosum, Semester II – Thema 2","Vorsitz"],
+    hu:["Vizsganap","Vizsgázó sorszáma","Neptun-kód","Félév","Vizsga nyelve","Húzás időpontja","Állapot","1. kötelező tétel (magyar)","1. kötelező tétel (angol)","2. kötelező tétel (magyar)","2. kötelező tétel (angol)","Extra tétel (magyar)","Extra tétel (angol)","Húzás és cserék előzményei","Érdemjegy","1. vizsgáztató","2. vizsgáztató","Tárgy","1. kötelező tétel (német)","2. kötelező tétel (német)","Vizsgaterem","Vizsgaazonosító","Frissítve (UTC)","Német szigorlat, II. félév – 1. tétel","Német szigorlat, II. félév – 2. tétel","Elnök"]
   };
   const J_NEPTUN = 2;
   const legacyIdentifierHeaders = {hu:"Hallgató neve", de:"Name des Prüflings"};
@@ -1287,7 +1340,7 @@
         rec ? courseTitle(rec.term,rec.language) + (rigorosum ? " · Rigorosum" : "") : "",
         column(rec?.selected[0],"de"),column(rec?.selected[1],"de"),
         rec ? rec.room || "" : day.room || "",rec?.id||"",rec?.updated||"",
-        rigorosum ? column(rec.selected[2],"de") : "",rigorosum ? column(rec.selected[3],"de") : ""
+        rigorosum ? column(rec.selected[2],"de") : "",rigorosum ? column(rec.selected[3],"de") : "",rec?.chair || ""
       ]);
     }
     if (rows.length === 1) return;
@@ -1354,7 +1407,7 @@
     finishRow();
     const header = records.shift() || [];
     const legacyIdentifier = Object.values(legacyIdentifierHeaders).includes(header[J_NEPTUN]?.trim());
-    const knownHeader = [17,20,23,journalHeaders.hu.length].includes(header.length) &&
+    const knownHeader = [17,20,23,25,journalHeaders.hu.length].includes(header.length) &&
       Object.entries(journalHeaders).some(([lang, columns]) => header.every((name,i) =>
         name.trim() === (i === J_NEPTUN && legacyIdentifier ? legacyIdentifierHeaders[lang] : columns[i])));
     if (!knownHeader || records.some(record => record.length !== header.length ||
@@ -1400,6 +1453,66 @@
       a[0].localeCompare(b[0]) || examRooms.indexOf(a[J_ROOM])-examRooms.indexOf(b[J_ROOM]) || Number(a[1])-Number(b[1]));
     return {rows,duplicates,conflicts};
   }
+
+  function historyKey(id, date, number, room, code) {
+    return id ? "exam:" + id : JSON.stringify([date, String(number), room || "", code]);
+  }
+  function historyFromCsv(files) {
+    const {rows, conflicts} = mergeJournalRows(files.map(rows=>({rows,room:""})));
+    if (conflicts) throw Error("Conflicting exam records");
+    return rows.filter(row=>/^[A-Z0-9]{6}$/.test(row[J_NEPTUN]) &&
+      ["Végzett","Abgeschlossen"].includes(row[6])).map(row=>{
+      const date = row[0].slice(0,-1).replaceAll(".","-");
+      return {code:row[J_NEPTUN],date,key:historyKey(row[J_ID],date,row[1],row[J_ROOM],row[J_NEPTUN])};
+    });
+  }
+  function renderHistory() {
+    show("exam-history-label",jt("Korábbi vizsganaplók (CSV)","Previous exam journals (CSV)","Frühere Prüfungsprotokolle (CSV)"));
+    show("exam-history-clear",jt("Előzmények eltávolítása","Remove imported history","Importierten Verlauf entfernen"));
+    const history = journalStore.examHistory;
+    byId("exam-history-clear").hidden = !history;
+    byId("exam-history-status").hidden = !history && !historyError;
+    show("exam-history-status",historyError || (history ? jt(
+      `${history.length} lezárt vizsga Neptun-kóddal. Új beolvasáskor jelöld ki az összes korábbi fájlt egyszerre.`,
+      `${history.length} completed exams with a Neptun code. Select all previous files together when reimporting.`,
+      `${history.length} abgeschlossene Prüfungen mit Neptun-Code. Beim erneuten Import alle früheren Dateien gemeinsam auswählen.`
+    ) : ""));
+  }
+  function saveHistory(history) {
+    if (!journalCheck()) return;
+    const previous = journalStore.examHistory;
+    if (history) journalStore.examHistory = history;
+    else delete journalStore.examHistory;
+    if (!journalPersist()) {
+      if (previous) journalStore.examHistory = previous;
+      else delete journalStore.examHistory;
+    }
+    render();
+    journalRenderDialog();
+  }
+  byId("exam-history-input").addEventListener("change",async event=>{
+    const current = ++historyReadVersion;
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!files.length) return;
+    historyError = "";
+    try {
+      const rows = await Promise.all(files.map(async file=>readJournalCsv(await file.text())));
+      if (current !== historyReadVersion) return;
+      saveHistory(historyFromCsv(rows));
+    } catch {
+      if (current !== historyReadVersion) return;
+      historyError = jt("A fájlok között olvashatatlan vagy ellentmondó napló van. A mentett előzmények továbbra is elérhetők.",
+        "A file could not be read or contains conflicting records. Saved history is still available.",
+        "Eine Datei war unlesbar oder enthält widersprüchliche Einträge. Der gespeicherte Verlauf bleibt verfügbar.");
+      renderHistory();
+    }
+  });
+  byId("exam-history-clear").addEventListener("click",()=>{
+    historyReadVersion++;
+    historyError = "";
+    saveHistory(null);
+  });
 
   const mergeDialog = byId("journal-merge-dialog");
   const mergeInput = byId("journal-merge-input");
@@ -1541,7 +1654,7 @@
 
     const active = journalActive;
     const savedActive = journalDay.active;
-    const removed = [journalDay.records,journalDay.neptunCodes,journalDay.examinerDrafts, journalDay.names].filter(Boolean).map(entries=>[entries,entries[number]]);
+    const removed = [journalDay.records,journalDay.neptunCodes,journalDay.examinerDrafts, journalDay.chairDrafts, journalDay.names].filter(Boolean).map(entries=>[entries,entries[number]]);
     for (const [entries] of removed) delete entries[number];
     if (journalActive === null) journalActive = number;
     if (!journalPersist()) {
@@ -1560,7 +1673,7 @@
   byId("journal-delete").addEventListener("click",journalDeleteEntry);
   byId("journal-neptun").addEventListener("input",e=>{
     e.target.value = normalizeNeptun(e.target.value);
-    journalSaveNeptun(journalActive,e.target.value);
+    if (journalSaveNeptun(journalActive,e.target.value)) showAttempt("exam-attempt",e.target.value,journalToday);
   });
   byId("journal-edit-neptun").addEventListener("input",e=>{
     if(journalViewDate!==journalToday)return;
@@ -1569,6 +1682,8 @@
       const btn=byId("journal-grid").children[journalViewNumber-1],rec=journalDay.records[journalViewNumber];
       btn.textContent=journalViewNumber+". · "+(journalDay.neptunCodes[journalViewNumber]?journalDay.neptunCodes[journalViewNumber]+" · ":"")+journalStatusText(rec?.status||"empty");
       journalUpdateExport(journalDay);
+      showAttempt("journal-attempt",e.target.value,journalToday);
+      showAttempt("exam-attempt",journalDay.neptunCodes[journalActive],journalToday);
       journalUpdateDelete();
       if(journalViewNumber===journalActive)byId("journal-neptun").value=journalDay.neptunCodes[journalActive]||"";
     }
@@ -1590,11 +1705,11 @@
   });
   byId("journal-export").addEventListener("click",journalExport);
   window.addEventListener("storage",e=>{if(e.key===JOURNAL_KEY||e.key===null){journalCheck();render();if(journalDialog.open)journalRenderDialog();}});
-  byId("examiner-one").addEventListener("change",saveExaminers);byId("examiner-two").addEventListener("change",saveExaminers);
-  byId("examiner-all").addEventListener("change",()=>{if(examinerEdit||!journalCheck()||journalActive===null)return;const pair=[...examinerPair()];const enabled=byId("examiner-all").checked;if(enabled&&!validPair(pair)){render();return;}journalDay.examinerAll=enabled;if(enabled){journalDay.examiners=pair;journalDay.examinerDrafts={};}else{journalDay.examinerDrafts[journalActive]=pair;journalDay.examiners=[];}journalPersist();render();});
+  for (const id of examinerFields) byId(id).addEventListener("change",saveExaminers);
+  byId("examiner-all").addEventListener("change",()=>{if(examinerEdit||!journalCheck()||journalActive===null)return;const pair=[...examinerPair()];const enabled=byId("examiner-all").checked;if(enabled&&!pair.some(Boolean)){render();return;}journalDay.examinerAll=enabled;if(enabled){journalDay.examiners=pair;journalDay.examinerDrafts={};}else{journalDay.examinerDrafts[journalActive]=pair;journalDay.examiners=[];}journalPersist();render();});
   byId("journal-grade").addEventListener("click",()=>{if(journalViewDate===journalToday)openFinish(journalViewNumber);});
   byId("grade-cancel").addEventListener("click",()=>byId("grade-dialog").close());
-  byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!canFinishDraw(rec)||! /^[1-5]$/.test(v))return;if(!validPair(rec.examiners)){alert(twoExaminers());return;}rec.grade=Number(v);rec.status="done";rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();render();if(journalDialog.open)journalRenderDialog();});
+  byId("grade-form").addEventListener("submit",e=>{e.preventDefault();const rec=journalDay.records[journalViewNumber],v=byId("grade-value").value;if(!journalCheck()||journalViewDate!==journalToday||!canFinishDraw(rec)||! /^[1-5]$/.test(v))return;if(!panelReady(journalViewNumber,rec))return;rec.grade=Number(v);rec.status="done";rec.updated=new Date().toISOString();journalPersist();byId("grade-value").value="";byId("grade-dialog").close();render();if(journalDialog.open)journalRenderDialog();});
   byId("journal-examiners").addEventListener("click",()=>{
     if (journalViewDate === journalToday && journalDay.records[journalViewNumber]) openExaminers(journalViewNumber);
   });
@@ -1605,7 +1720,7 @@
   function openExaminers(number) {
     if (!journalCheck() || number === null) return;
     const rec = journalDay.records[number];
-    examinerEdit = rec ? {number, pair:[...(rec.examiners || [])]} : null;
+    examinerEdit = rec ? {number, pair:[...(rec.examiners || [])], chair:rec.chair || ""} : null;
     renderExaminers();
     examinerDialog.showModal();
   }
@@ -1615,16 +1730,20 @@
   byId("examiner-close").addEventListener("click",()=>{
     const pair = examinerEdit?.pair ?? examinerPair();
     if (!journalCheck()) return;
-    if (!validPair(pair)) { alert(twoExaminers()); return; }
+    if (!distinctExaminers([...pair,examinerEdit?.chair])) return;
     if (examinerEdit) {
       const rec = journalDay.records[examinerEdit.number];
       if (!rec) return;
+      if (rec.status === "done" && !panelReady(examinerEdit.number,{examiners:pair,chair:examinerEdit.chair})) return;
       const previousPair = rec.examiners;
       const previousUpdate = rec.updated;
+      const previousChair = rec.chair;
+      rec.chair = examinerEdit.chair;
       rec.examiners = [...pair];
       rec.updated = new Date().toISOString();
       if (!journalPersist()) {
         rec.examiners = previousPair;
+        rec.chair = previousChair;
         rec.updated = previousUpdate;
         return;
       }
@@ -1637,6 +1756,7 @@
   function openFinish(n){
     const record=journalDay.records[n];
     if(!journalCheck()||!canFinishDraw(record))return;
+    if(!panelReady(n,record)){openExaminers(n);return;}
     journalViewDate=journalToday;journalViewNumber=n;
     show("grade-title",jt("Jegy rögzítése","Record grade","Note eintragen"));
     show("grade-label",jt("Érdemjegy (1–5)","Grade (1–5)","Note (1–5)"));
